@@ -20,6 +20,7 @@ src/
     Program.cs                    #   entry point: read env → check configuration → print banner → MiniDemoRunner → `Done in <N>s`
     MiniDemoRunner.cs             #   bootstrap → issuance → two-step transfer → cross-transport check
     Config/                       #   where the run connects and what it loads
+      DemoArguments.cs            #     command-line arguments: --require-pqs, anything else exits 78
       LedgerEndpoint.cs           #     resolve the gRPC (env, default :11901) and JSON Ledger API addresses
       LedgerTokenProvider.cs      #     the access token each ledger client sends
       LocalnetSlot.cs             #     a LocalnetProfile as its canton-localnet slot name (c-validator-1, C_VALIDATOR_1)
@@ -84,20 +85,19 @@ bindings from the DAR; in `Dpm` mode it pins the `dpm-codegen-cs` OCI component 
 | Daml SDK (`dpm install`) | `3.7.1` |
 | Daml-LF target (`--target`) | `2.3` |
 | `dpm` launcher | `>= 1.0.20` (pin the installer to `3.7.1`, which lands `1.1.1-snapshot-20261102.208.0.v13b5087`) |
-| `Daml.Codegen.CSharp.MSBuild` | `0.8.1` (its `Dpm` mode pins the `dpm-codegen-cs` component `0.8.1` by digest) |
-| `Daml.Runtime` | `0.8.1` |
-| `Daml.Ledger.Abstractions` | `0.8.1` |
-| `Canton.Ledger.Grpc.Client` | `0.8.1` |
-| `Canton.Ledger.Rest.Client` | `0.8.1` |
-| `Canton.Ledger.Kernel` | `0.8.1` |
-| `Canton.Ledger.Pqs.Client` | `0.8.1` |
-| `Canton.Ledger.OpenTelemetry` | `0.8.1` |
+| `Daml.Codegen.CSharp.MSBuild` | `0.8.2` (its `Dpm` mode pins the `dpm-codegen-cs` component `0.8.2` by digest) |
+| `Daml.Runtime` | `0.8.2` |
+| `Daml.Ledger.Abstractions` | `0.8.2` |
+| `Canton.Ledger.Grpc.Client` | `0.8.2` |
+| `Canton.Ledger.Rest.Client` | `0.8.2` |
+| `Canton.Ledger.Pqs.Client` | `0.8.2` |
+| `Canton.Ledger.OpenTelemetry` | `0.8.2` |
 | `OpenTelemetry.Exporter.OpenTelemetryProtocol` | `1.21.0` |
-| `Npgsql` | `10.0.3` |
+| `Npgsql` | `11.0.0` |
 | `Splice.Api.Token.Holding.V2` | `1.0.0.22` |
 | `Splice.Api.Token.Transfer.Instruction.V2` | `1.0.0.22` |
-| `Canton.Ledger.Testing` | `0.8.1` (test projects only) |
-| `Peaceful.Canton.Localnet.Testing` | `0.10.2.1` |
+| `Canton.Ledger.Testing` | `0.8.2` (test projects only) |
+| `Peaceful.Canton.Localnet.Testing` | `0.10.3.1` |
 | `Microsoft.Extensions.DependencyInjection` | `11.0.0` |
 | `Microsoft.Extensions.Logging.Console` | `11.0.0` |
 | .NET SDK | `11.0` |

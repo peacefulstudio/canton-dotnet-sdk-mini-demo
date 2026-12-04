@@ -121,12 +121,59 @@ public class LedgerFailureReportTests
     public void Write_reports_a_failure_with_no_error_code_by_its_transport_status_and_points_at_the_logs()
     {
         var exception = new LedgerOperationException(
-            "ACS snapshot stream failed: internal error", GrpcStatus.Internal, category: null);
+            "ACS snapshot stream failed: internal error", GrpcStatus.Internal, CommitState.NotCommitted,
+            category: null, errorId: null, metadata: null, innerException: null);
 
         Render(exception).Should().Be(
             "\n✗ Ledger operation failed\n" +
             "  status     Internal\n" +
             "  message    ACS snapshot stream failed: internal error\n" +
             "  hint       The ledger answered but did not complete the operation. Check the LocalNet logs for the underlying cause.\n");
+    }
+
+    [Fact]
+    public void Write_tells_a_committed_duplicate_command_not_to_resubmit_and_prints_no_hint()
+    {
+        var exception = new LedgerOperationException(
+            "Asset.Create: Daml error [InvalidGivenCurrentSystemStateResourceExists/DUPLICATE_COMMAND]: already submitted",
+            GrpcStatus.AlreadyExists, CommitState.Committed,
+            DamlErrorCategory.InvalidGivenCurrentSystemStateResourceExists, "DUPLICATE_COMMAND",
+            new Dictionary<string, string>(), innerException: null);
+
+        Render(exception).Should().Be(
+            "\n✗ Asset.Create failed\n" +
+            "  code       DUPLICATE_COMMAND (InvalidGivenCurrentSystemStateResourceExists)\n" +
+            "  message    already submitted\n" +
+            "  state      committed: do not resubmit this command; its result did not match what the demo expected\n");
+    }
+
+    [Fact]
+    public void Write_tells_an_unknown_state_duplicate_command_to_look_its_command_id_up_and_prints_no_hint()
+    {
+        var exception = new LedgerOperationException(
+            "Asset.Create: Daml error [InvalidGivenCurrentSystemStateResourceExists/DUPLICATE_COMMAND]: already submitted",
+            GrpcStatus.AlreadyExists, CommitState.Unknown,
+            DamlErrorCategory.InvalidGivenCurrentSystemStateResourceExists, "DUPLICATE_COMMAND",
+            new Dictionary<string, string> { ["accepted"] = "false" }, innerException: null);
+
+        Render(exception).Should().Be(
+            "\n✗ Asset.Create failed\n" +
+            "  code       DUPLICATE_COMMAND (InvalidGivenCurrentSystemStateResourceExists)\n" +
+            "  message    already submitted\n" +
+            "  state      unknown: the command may have committed; look its command id up before resubmitting\n");
+    }
+
+    [Fact]
+    public void Write_does_not_claim_an_unknown_state_write_failure_did_not_complete()
+    {
+        var exception = new LedgerOperationException(
+            "submit failed: internal error", GrpcStatus.Internal, CommitState.Unknown,
+            category: null, errorId: null, metadata: null, innerException: null);
+
+        Render(exception).Should().Be(
+            "\n✗ Ledger operation failed\n" +
+            "  status     Internal\n" +
+            "  message    submit failed: internal error\n" +
+            "  state      unknown: the command may have committed; look its command id up before resubmitting\n");
     }
 }

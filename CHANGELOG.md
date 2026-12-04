@@ -9,6 +9,29 @@ after a release takes a fourth identifier, for example `0.6.0-preview.3.1`.
 
 ## [Unreleased]
 
+## [0.8.2] — 2026-12-04
+
+### Fixed
+
+- **A mistyped argument no longer turns the PQS gate off silently** — the demo now accepts only `--require-pqs`; any other argument, such as `--require-pq` or `--require-pqs=true`, stops it before it touches the ledger with `Unknown argument: …`, the usage, and exit `78`. `make run` now adds `--require-pqs` only for `REQUIRE_PQS=1`, `true` or `yes`: `0`, `false`, `no` or empty leave it off, and any other value stops `make` with an error.
+- **An unreachable or misconfigured PQS is no longer reported as lagging** — a PQS host that does not resolve or cannot be reached, a connect timeout, and a login Postgres rejects (SQLSTATE class `28`, such as a wrong password) now count as PQS not available. Section 6 names the fix (`Could not reach Postgres at <host>:<port>`, check the host and port; or `Postgres at <host>:<port> rejected the login`, check the username and password), and under `--require-pqs` the exit `69` report names the same fix instead of telling you to wait for the read model. The troubleshooting guide and the code walkthrough match.
+- **A Canton request timeout is no longer reported as an unresponsive LocalNet** — a gRPC `DEADLINE_EXCEEDED` that carries a Canton error code, such as `REQUEST_TIME_OUT`, now prints the ledger failure report with `state      unknown: the command may have committed; look its command id up before resubmitting` and exits `1`. Exit `75` with its restart advice is kept for client-side timeouts that carry no error code.
+- **A command that committed is no longer reported as a ledger fault** — when a write commits but returns no result, several results, or a result the demo cannot decode, the report now says `state      committed: do not resubmit this command`, shows the update id when the ledger sent one, and the demo exits `65` instead of `1`.
+- **The `CONTRACT_NOT_FOUND` hint covers an archived contract** — the hint used to say only that the submitter may not see the contract and to attach it as a disclosed contract, which cannot help when another command already consumed it. It now says the contract is archived or not visible, and to attach it with `WithDisclosedContracts` only once it is confirmed active. The troubleshooting guide matches.
+- **The failure report no longer suggests resubmitting a command that may have committed** — when the ledger cannot tell whether a write committed, the report prints its `state      unknown` line and no hint, so it no longer shows the `The ledger answered but did not complete the operation` hint or, for a `DUPLICATE_COMMAND`, the `Submit with a fresh command id` hint. That `DUPLICATE_COMMAND` hint is gone: the SDK reports that code as committed or unknown, and both states already print their own `state` line.
+- **The PQS hints name the slots `make up PQS=true` starts** — since LocalNet `v0.10.1-1` it starts PQS on `a-validator-1`, `b-validator-1` and `c-validator-1`. Section 6 and the `--require-pqs` report now say so, offer `make up PQS=true` for b and c, and keep `make up PQS_SLOTS=sv` for `sv-validator-1`; the quickstart details and the troubleshooting guide match.
+
+### Changed
+
+- **Canton .NET SDK `0.8.2`** — every `Daml.*` and `Canton.Ledger.*` package and the `Daml.Codegen.CSharp.MSBuild` package (whose `Dpm` mode pins the `dpm-codegen-cs` component `0.8.2`) move from `0.8.1` to `0.8.2`. The demo needs no code change. The REST client now needs `Refit` 17, which arrives through the package. Regenerate the bindings once after pulling it by deleting `src/MiniDemo.Contracts/obj/` so the MSBuild codegen re-emits them.
+- **LocalNet `v0.10.3-1`** — the LocalNet testing package (`0.10.3.1`) and the CI LocalNet pin move to `v0.10.3-1`, which carries Splice 0.10.3 (Canton 3.7.4, protocol version 37). The demo needs no code change.
+- **The tested LocalNet release is linked** — the README and the quickstart details now link `v0.10.3-1` to its release page instead of the `canton-localnet` repository root, whose default branch moves on.
+- **The demo no longer references `Canton.Ledger.Kernel` directly** — no Kernel type is used; the package still arrives through the ledger clients. The adoption steps, the README, the architecture diagram and the pinned-versions table no longer list it.
+- **Warnings fail CI builds** — with `CI=true` (set by GitHub Actions), `TreatWarningsAsErrors` turns every compiler and analyzer warning in the demo, its bindings and its tests into an error. A local build without `CI` still only warns.
+- **Code excerpts carry their source** — each C#, Daml and diff excerpt in the README and the guides now has a hidden `<!-- excerpt: <path> -->` marker naming the file it is copied from, and the two condensed `return` lines in the code walkthrough now read as in `MiniDemoRunner.cs`.
+- **The startup token prefetch is gone** — the clients fetch a token on every call, so `Program.cs` no longer asks for one before building them.
+- **The token-refresh test checks the wire** — a unit test now drives the REST client through a stub HTTP handler and checks that consecutive calls carry a freshly fetched token, with the provider registered before or after the client; the code walkthrough no longer claims the registration order matters.
+
 ## [0.8.1] — 2026-11-21
 
 ### Added
@@ -291,7 +314,8 @@ Needs a Canton **LocalNet 0.6.11** up (JSON `:11975` / gRPC `:11901`) and the `d
 
 📖 Start at the [README](https://github.com/peacefulstudio/canton-dotnet-sdk-mini-demo/blob/main/README.md) — it walks the whole Daml → codegen → run loop.
 
-[Unreleased]: https://github.com/peacefulstudio/canton-dotnet-sdk-mini-demo/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/peacefulstudio/canton-dotnet-sdk-mini-demo/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/peacefulstudio/canton-dotnet-sdk-mini-demo/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/peacefulstudio/canton-dotnet-sdk-mini-demo/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/peacefulstudio/canton-dotnet-sdk-mini-demo/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/peacefulstudio/canton-dotnet-sdk-mini-demo/compare/v0.7.0...v0.7.1

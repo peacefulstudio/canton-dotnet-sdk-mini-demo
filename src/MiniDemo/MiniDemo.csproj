@@ -21,7 +21,6 @@
     <PackageReference Include="Daml.Ledger.Abstractions" />
     <PackageReference Include="Canton.Ledger.Grpc.Client" />
     <PackageReference Include="Canton.Ledger.Rest.Client" />
-    <PackageReference Include="Canton.Ledger.Kernel" />
     <PackageReference Include="Canton.Ledger.Pqs.Client" />
     <PackageReference Include="Canton.Ledger.OpenTelemetry" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />

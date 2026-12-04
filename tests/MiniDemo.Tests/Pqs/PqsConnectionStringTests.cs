@@ -17,7 +17,7 @@ public class PqsConnectionStringTests
         PqsConnectionString.EnvFor(LocalnetProfile.AValidator1)
             .Should().Be("CANTON_LOCALNET_A_VALIDATOR_1_PQS_CONNECTION_STRING");
         PqsConnectionString.Resolve(LocalnetProfile.AValidator1, new Dictionary<string, string?>())
-            .Should().Be(PqsConnectionString.DefaultConnectionString);
+            .Should().Be("Host=localhost;Port=5432;Database=pqs-a-validator-1;Username=cnadmin;Password=supersafe");
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public class PqsConnectionStringTests
     {
         var env = new Dictionary<string, string?> { [PqsConnectionString.EnvFor(LocalnetProfile.AValidator1)] = "   " };
 
-        PqsConnectionString.Resolve(LocalnetProfile.AValidator1, env).Should().Be(PqsConnectionString.DefaultConnectionString);
+        PqsConnectionString.Resolve(LocalnetProfile.AValidator1, env).Should().Be("Host=localhost;Port=5432;Database=pqs-a-validator-1;Username=cnadmin;Password=supersafe");
     }
 
     [Fact]

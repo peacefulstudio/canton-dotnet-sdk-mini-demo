@@ -15,10 +15,11 @@ using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 var ct = cts.Token;
 
-var requirePqs = args.Contains("--require-pqs", StringComparer.Ordinal);
+var requirePqs = DemoArguments.RequirePqs(args);
 
 var env = LocalnetPreflight.ReadEnvironment();
-var configurationProblem = LocalnetConfiguration.FindProblem(env)
+var configurationProblem = DemoArguments.FindProblem(args)
+    ?? LocalnetConfiguration.FindProblem(env)
     ?? DarLocator.Locate(env.GetValueOrDefault(DarLocator.DarPathEnv), AppContext.BaseDirectory).Problem;
 if (configurationProblem is not null)
 {
@@ -47,7 +48,6 @@ async Task RunDemoAsync(CancellationToken cancellationToken)
 {
     using var run = Tracing.StartRun();
     ITokenProvider tokenProvider = new LedgerTokenProvider(async token => await fixture.TokenProvider.GetAccessTokenAsync(token));
-    await tokenProvider.GetTokenAsync(cancellationToken);
 
     await using var grpcServices = new ServiceCollection()
         .AddSingleton(tokenProvider)

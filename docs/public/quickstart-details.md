@@ -13,7 +13,7 @@ Back to the [README](../../README.md).
 | **JDK** (`Dpm` mode only) | `17+` | `dpm codegen-cs` runs a JVM helper to decode the DAR; the default `Standalone` mode needs no JDK |
 | **Docker + Compose** | Docker `>= 27`, Compose `>= 2.27` | runs the Canton LocalNet stack (`make up`); budget ~16 GB RAM for it |
 | **Canton LocalNet** | running | the ledger the demo talks to — this repo does **not** start one |
-| **PQS** (optional) | `make up PQS=true` in `canton-localnet` | starts the scribe projector + Postgres read model for section 6 (ready once `docker logs pqs-a-validator-1 2>&1 \| grep "Contract filter"` prints a line); without it, section 6 detects the missing database instantly and moves on |
+| **PQS** (optional) | `make up PQS=true` in `canton-localnet` | starts the scribe projector + Postgres read model for section 6 on `a-validator-1`, `b-validator-1` and `c-validator-1` (ready once `docker logs pqs-a-validator-1 2>&1 \| grep "Contract filter"` prints a line); without it, section 6 detects the missing database instantly and moves on |
 
 ### Get the .NET 11 SDK
 
@@ -85,7 +85,7 @@ validator (one Daml module, one program). For a non-default slot the gRPC addres
 Every slot's validator ledger user id has a default in the `canton-localnet` testing
 package, so `CANTON_LOCALNET_VALIDATOR_USER_ID` is only for a rotated id. An unknown `CANTON_LOCALNET_PROFILE` makes the demo stop before it touches the ledger and exit `78` (so does a missing built `.dar`, or a `MINI_DEMO_DAR` that points nowhere), as does `sv-validator-1` until you set its token URL, client id and client secret (it has no defaults for them).
 
-PQS follows the slot too: the demo reads the Postgres database `pqs-<slot>` (for example `pqs-c-validator-1`) on the same host, port and credentials as the default, or the connection string in `CANTON_LOCALNET_<SLOT>_PQS_CONNECTION_STRING`. If your LocalNet publishes Postgres on a host port other than `5432`, set only `CANTON_LOCALNET_<SLOT>_PQS_PORT` (for example `5433`) instead of writing the whole connection string; the connection string wins when both are set. `make up PQS=true` starts PQS for `a-validator-1` only (`make up PQS_SLOTS=b,c,sv` starts the others that have one), yet Postgres creates the `pqs-a-validator-1`, `pqs-b-validator-1`, `pqs-c-validator-1` and `pqs-sv-validator-1` databases. On b, c and sv that database exists but stays empty (no tables, no `active` function), so the read fails with SQLSTATE `42883` or `42P01`; `d-validator-1` has no PQS database at all (SQLSTATE `3D000`). The demo treats all of these alike: section 6 reports PQS as not available and moves on (or exits `69` under `--require-pqs`).
+PQS follows the slot too: the demo reads the Postgres database `pqs-<slot>` (for example `pqs-c-validator-1`) on the same host, port and credentials as the default, or the connection string in `CANTON_LOCALNET_<SLOT>_PQS_CONNECTION_STRING`. If your LocalNet publishes Postgres on a host port other than `5432`, set only `CANTON_LOCALNET_<SLOT>_PQS_PORT` (for example `5433`) instead of writing the whole connection string; the connection string wins when both are set. `make up PQS=true` starts PQS for `a-validator-1`, `b-validator-1` and `c-validator-1` (`make up PQS_SLOTS=sv` starts it for `sv-validator-1`), yet Postgres creates the `pqs-a-validator-1`, `pqs-b-validator-1`, `pqs-c-validator-1` and `pqs-sv-validator-1` databases. On a slot whose PQS is not running, such as sv after `make up PQS=true`, that database exists but stays empty (no tables, no `active` function), so the read fails with SQLSTATE `42883` or `42P01`; `d-validator-1` has no PQS database at all (SQLSTATE `3D000`). The demo treats all of these alike: section 6 reports PQS as not available and moves on (or exits `69` under `--require-pqs`).
 
 > **No private feed, token, or credential is needed to build.** Every SDK package restores from
 > **public nuget.org** — `NuGet.config` lists `nuget.org` only. `dotnet restore` / `dotnet build`
@@ -101,9 +101,10 @@ dotnet run --project src/MiniDemo    # 2. run the integration test (needs a runn
 ```
 
 Pass `--require-pqs` to step 2 (`dotnet run --project src/MiniDemo -- --require-pqs`, or
-`REQUIRE_PQS=1 make run`) to make section 6 gate on PQS reaching full projection — see
+`REQUIRE_PQS=1 make run`; `true` and `yes` work too, while `0`, `false`, `no` or empty leave it off) to make section 6 gate on PQS reaching full projection — see
 [Troubleshooting](troubleshooting.md) for what that changes about the exit code. The demo exits `69`
 when the requirement is not met, but `make` reports `Error 69` and exits `2` itself, so check for `69` with `dotnet run` directly.
+The demo accepts no other argument: a typo such as `--require-pq` stops it before it touches the ledger, with exit `78` and the usage.
 
 **Windows:** CI tests Linux only, so Windows is not covered. The `make` targets assume a Unix shell, so on
 Windows call the `dotnet` commands directly.
@@ -211,8 +212,8 @@ flag, an unavailable or a timed-out-with-nothing outcome exits `69` right away �
 polling until it either reaches `N of N` on both queries or exhausts the same 120s budget, and in the
 latter case also exits `69` instead of `0`.
 
-Reproducing this output needs LocalNet [`v0.10.2-1`](https://github.com/peacefulstudio/canton-localnet)
-or later (Splice 0.10.2, Canton 3.7.3). SDK 0.8.1 supports Canton 3.7 only, and the `v0.9.x` releases run Canton 3.6.
+Reproducing this output needs LocalNet [`v0.10.3-1`](https://github.com/peacefulstudio/canton-localnet/releases/tag/v0.10.3-1)
+or later (Splice 0.10.3, Canton 3.7.4). SDK 0.8.2 supports Canton 3.7 only, and the `v0.9.x` releases run Canton 3.6.
 </details>
 
 ## See the whole run as one trace

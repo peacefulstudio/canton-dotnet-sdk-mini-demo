@@ -9,7 +9,7 @@ namespace MiniDemo.Tests;
 
 internal static class StagedLedgerFailure
 {
-    // Workaround: Daml.Ledger.Abstractions 0.8.1 exposes LedgerOperationException.CommandId with an
+    // Workaround: Daml.Ledger.Abstractions 0.8.2 exposes LedgerOperationException.CommandId with an
     // internal setter and no public constructor taking one, so a test staging a failure the ledger
     // clients would stamp with a command id has to write the backing property by reflection.
     public static LedgerOperationException WithCommandId(this LedgerOperationException exception, string commandId)

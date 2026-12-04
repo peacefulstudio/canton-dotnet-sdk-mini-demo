@@ -133,24 +133,25 @@ public class PqsLaneTests
         report.Should().Contain("make up PQS=true");
     }
 
-    [Fact]
-    public async Task RunAsync_offers_make_up_only_for_the_slot_that_make_up_starts()
-    {
-        var report = await RunUnavailableAsync("Host=h;Port=5432;Database=pqs-a-validator-1;Username=u;Password=p");
-
-        report.Should().Contain("Run `make up PQS=true` to enable it.");
-    }
-
     [Theory]
-    [InlineData("b-validator-1", "make up PQS_SLOTS=b")]
-    [InlineData("c-validator-1", "make up PQS_SLOTS=c")]
-    [InlineData("sv-validator-1", "make up PQS_SLOTS=sv")]
-    public async Task RunAsync_names_the_pqs_slots_command_for_a_slot_that_can_have_pqs(string slot, string expectedCommand)
+    [InlineData("a-validator-1")]
+    [InlineData("b-validator-1")]
+    [InlineData("c-validator-1")]
+    public async Task RunAsync_offers_make_up_for_the_slots_that_make_up_starts(string slot)
     {
         var report = await RunUnavailableAsync($"Host=h;Port=5432;Database=pqs-{slot};Username=u;Password=p");
 
-        report.Should().Contain($"`make up PQS=true` does not start PQS for {slot}");
-        report.Should().Contain($"`{expectedCommand}`");
+        report.Should().Contain("Run `make up PQS=true` to enable it.");
+        report.Should().NotContain("PQS_SLOTS");
+    }
+
+    [Fact]
+    public async Task RunAsync_names_the_pqs_slots_command_for_sv_validator_1()
+    {
+        var report = await RunUnavailableAsync("Host=h;Port=5432;Database=pqs-sv-validator-1;Username=u;Password=p");
+
+        report.Should().Contain("`make up PQS=true` does not start PQS for sv-validator-1");
+        report.Should().Contain("`make up PQS_SLOTS=sv`");
         report.Should().NotContain("to enable it");
     }
 
@@ -204,6 +205,52 @@ public class PqsLaneTests
 
         report.Should().NotContain("Tried Postgres at");
         report.Should().NotContain("PQS_PORT");
+    }
+
+    [Fact]
+    public async Task RunAsync_points_at_the_host_and_port_when_the_pqs_host_does_not_resolve()
+    {
+        var report = await RunUnavailableAsync(
+            "Host=no-such-host.invalid;Port=5432;Database=pqs-a-validator-1;Username=u;Password=secret",
+            new NpgsqlException("Name or service not known", new SocketException((int)SocketError.HostNotFound)));
+
+        report.Should().Contain("PQS is not available (Name or service not known); skipping.");
+        report.Should().Contain("Could not reach Postgres at no-such-host.invalid:5432.");
+        report.Should().Contain("CANTON_LOCALNET_A_VALIDATOR_1_PQS_CONNECTION_STRING");
+        report.Should().NotContain("make up PQS=true");
+        report.Should().NotContain("secret");
+    }
+
+    [Fact]
+    public async Task RunAsync_points_at_the_credentials_when_postgres_rejects_the_login()
+    {
+        var report = await RunUnavailableAsync(
+            "Host=localhost;Port=5432;Database=pqs-b-validator-1;Username=cnadmin;Password=secret",
+            new PostgresException("password authentication failed for user \"cnadmin\"", "FATAL", "FATAL", "28P01"));
+
+        report.Should().Contain("Postgres at localhost:5432 rejected the login.");
+        report.Should().Contain("Username and Password in CANTON_LOCALNET_B_VALIDATOR_1_PQS_CONNECTION_STRING");
+        report.Should().NotContain("make up PQS=true");
+        report.Should().NotContain("Tried Postgres at");
+        report.Should().NotContain("secret");
+    }
+
+    [Fact]
+    public async Task RunAsync_reports_an_unresolvable_host_as_unavailable_not_lagging_when_require_pqs_is_set()
+    {
+        var stub = new StubPqsClient
+        {
+            FetchByIdBehavior = _ => throw new NpgsqlException(
+                "Name or service not known", new SocketException((int)SocketError.HostNotFound)),
+        };
+        var writtenAssets = new[] { new WrittenAsset(Transport(), new ContractId<DemoAsset>("asset-2"), new AssetKey("issuer", "GOLD")) };
+
+        var act = () => PqsLane.RunAsync(
+            5, stub, PqsConnectionString.DefaultConnectionString, writtenAssets, Alice, "alice", new StringWriter(),
+            ShortTimeout, ShortPollInterval, LongProgressAfter, true, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<PqsRequirementNotMetException>())
+            .Which.UnavailableReason.Should().Be(PqsUnavailableReason.Unreachable);
     }
 
     private static Task<string> RunUnavailableAsync(

@@ -25,18 +25,24 @@ internal sealed class PqsRequirementNotMetException : InvalidOperationException
     }
 
     private PqsRequirementNotMetException(
-        string message, Exception innerException, PqsRequirementStage stage, bool pqsWasUnavailable)
+        string message, Exception innerException, PqsRequirementStage stage, PqsUnavailableReason unavailableReason)
         : base(message, innerException)
     {
         Stage = stage;
-        PqsWasUnavailable = pqsWasUnavailable;
+        UnavailableReason = unavailableReason;
     }
 
-    public bool PqsWasUnavailable { get; }
+    public bool PqsWasUnavailable => UnavailableReason is not null;
+
+    public PqsUnavailableReason? UnavailableReason { get; }
 
     public PqsRequirementStage Stage { get; }
 
     public static PqsRequirementNotMetException Unavailable(
         Exception cause, PqsRequirementStage stage = PqsRequirementStage.ProjectionReport) =>
-        new($"PQS was never available ({PqsAvailability.DescribeCause(cause)}).", cause, stage, pqsWasUnavailable: true);
+        new(
+            $"PQS was never available ({PqsAvailability.DescribeCause(cause)}).",
+            cause,
+            stage,
+            PqsAvailability.Classify(cause) ?? PqsUnavailableReason.NotRunning);
 }

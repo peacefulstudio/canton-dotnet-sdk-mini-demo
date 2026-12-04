@@ -4,6 +4,7 @@
 using System.Net.Sockets;
 using AwesomeAssertions;
 using Daml.Ledger.Abstractions;
+using Npgsql;
 using Xunit;
 
 namespace MiniDemo.Tests;
@@ -17,7 +18,7 @@ public class DemoExitCodeTests
 
         var exitCode = await DemoExitCode.ForRunAsync(_ => Task.CompletedTask, error, CancellationToken.None);
 
-        exitCode.Should().Be(DemoExitCode.Ok);
+        exitCode.Should().Be(0);
         error.ToString().Should().BeEmpty();
     }
 
@@ -31,7 +32,7 @@ public class DemoExitCodeTests
         var exitCode = await DemoExitCode.ForRunAsync(
             ct => Task.FromException(new OperationCanceledException(ct)), error, cts.Token);
 
-        exitCode.Should().Be(DemoExitCode.Interrupted);
+        exitCode.Should().Be(130);
         error.ToString().Should().Contain("cancelled");
     }
 
@@ -46,7 +47,7 @@ public class DemoExitCodeTests
             error,
             CancellationToken.None);
 
-        exitCode.Should().Be(DemoExitCode.Failed);
+        exitCode.Should().Be(1);
         error.ToString().Should().Contain("Canton LocalNet is not reachable");
     }
 
@@ -61,8 +62,32 @@ public class DemoExitCodeTests
             error,
             CancellationToken.None);
 
-        exitCode.Should().Be(DemoExitCode.Unresponsive);
+        exitCode.Should().Be(75);
         error.ToString().Should().Contain("did not respond");
+    }
+
+    [Fact]
+    public async Task ForRunAsync_reports_a_canton_request_timeout_as_a_ledger_failure_with_an_unknown_command_state()
+    {
+        var error = new StringWriter();
+
+        var exitCode = await DemoExitCode.ForRunAsync(
+            _ => Task.FromException(
+                new LedgerOperationException(
+                    "propose: Daml error [DeadlineExceededRequestStateUnknown/REQUEST_TIME_OUT]: the request timed out",
+                    GrpcStatus.DeadlineExceeded,
+                    CommitState.Unknown,
+                    Daml.Runtime.Outcomes.DamlErrorCategory.DeadlineExceededRequestStateUnknown,
+                    "REQUEST_TIME_OUT",
+                    new Dictionary<string, string>(),
+                    innerException: null)),
+            error,
+            CancellationToken.None);
+
+        exitCode.Should().Be(1);
+        error.ToString().Should().Contain("code       REQUEST_TIME_OUT (DeadlineExceededRequestStateUnknown)");
+        error.ToString().Should().Contain("state      unknown: the command may have committed; look its command id up before resubmitting");
+        error.ToString().Should().NotContain("did not respond");
     }
 
     [Fact]
@@ -76,7 +101,7 @@ public class DemoExitCodeTests
             error,
             CancellationToken.None);
 
-        exitCode.Should().Be(DemoExitCode.Unresponsive);
+        exitCode.Should().Be(75);
         error.ToString().Should().Contain("did not respond");
     }
 
@@ -91,7 +116,7 @@ public class DemoExitCodeTests
             error,
             CancellationToken.None);
 
-        exitCode.Should().Be(DemoExitCode.Failed);
+        exitCode.Should().Be(1);
         error.ToString().Should().Contain("\u2717 Ledger operation failed");
         error.ToString().Should().Contain("status     Internal");
         error.ToString().Should().NotContain("Canton LocalNet is not reachable");
@@ -114,7 +139,7 @@ public class DemoExitCodeTests
             error,
             CancellationToken.None);
 
-        exitCode.Should().Be(DemoExitCode.Failed);
+        exitCode.Should().Be(1);
         error.ToString().Should().Contain("code       DAML_FAILURE (InvalidGivenCurrentSystemStateOther)");
         error.ToString().Should().Contain("message    holdings too small");
         error.ToString().Should().NotContain("reachability");
@@ -141,8 +166,31 @@ public class DemoExitCodeTests
             CancellationToken.None,
             progress);
 
-        exitCode.Should().Be(DemoExitCode.Failed);
+        exitCode.Should().Be(1);
         error.ToString().Should().Contain("\u2717 accept failed over REST: TransferInstruction.TransferInstruction_Accept");
+    }
+
+    [Theory]
+    [InlineData("None")]
+    [InlineData("Many")]
+    [InlineData("CommittedUndecodable")]
+    public async Task ForRunAsync_returns_VerificationFailed_and_warns_against_resubmitting_when_the_command_committed(string outcome)
+    {
+        var error = new StringWriter();
+        var committed = outcome switch
+        {
+            "None" => LedgerOperationException.CommittedWithoutDetail("mint: the command committed but returned no Asset"),
+            "Many" => LedgerOperationException.CommittedWithoutDetail("mint: the command committed but returned 2 Assets"),
+            _ => new LedgerOperationException(
+                "mint: the command committed but its result could not be decoded", "update-1220ab",
+                new FormatException("unexpected field")),
+        };
+
+        var exitCode = await DemoExitCode.ForRunAsync(_ => Task.FromException(committed), error, CancellationToken.None);
+
+        exitCode.Should().Be(65);
+        error.ToString().Should().Contain("state      committed: do not resubmit this command");
+        error.ToString().Should().NotContain("The ledger answered but did not complete the operation");
     }
 
     [Fact]
@@ -156,7 +204,7 @@ public class DemoExitCodeTests
             error,
             CancellationToken.None);
 
-        exitCode.Should().Be(DemoExitCode.VerificationFailed);
+        exitCode.Should().Be(65);
         error.ToString().Should().Contain("Demo verification failed");
     }
 
@@ -228,6 +276,58 @@ public class DemoExitCodeTests
     }
 
     [Fact]
+    public async Task ForRunAsync_names_the_slots_make_up_starts_pqs_for_when_require_pqs_finds_it_unavailable()
+    {
+        var error = new StringWriter();
+
+        await DemoExitCode.ForRunAsync(
+            _ => Task.FromException(PqsRequirementNotMetException.Unavailable(new SocketException((int)SocketError.ConnectionRefused))),
+            error,
+            CancellationToken.None);
+
+        error.ToString().Should().Contain(
+            "`make up PQS=true` in canton-localnet starts it for a-validator-1, b-validator-1 and c-validator-1; " +
+            "`make up PQS_SLOTS=sv` starts it for sv-validator-1");
+    }
+
+    [Fact]
+    public async Task ForRunAsync_points_at_the_pqs_host_and_port_when_require_pqs_could_not_reach_postgres()
+    {
+        var error = new StringWriter();
+        var hostNotFound = new NpgsqlException("Name or service not known", new SocketException((int)SocketError.HostNotFound));
+
+        var exitCode = await DemoExitCode.ForRunAsync(
+            _ => Task.FromException(PqsRequirementNotMetException.Unavailable(hostNotFound)),
+            error,
+            CancellationToken.None);
+
+        exitCode.Should().Be(69);
+        error.ToString().Should().Contain("--require-pqs was set, but PQS is not available.");
+        error.ToString().Should().Contain("check the Host and Port of CANTON_LOCALNET_<SLOT>_PQS_CONNECTION_STRING");
+        error.ToString().Should().NotContain("make up PQS=true");
+        error.ToString().Should().NotContain("lagging");
+        error.ToString().Should().NotContain("Canton LocalNet is not reachable");
+    }
+
+    [Fact]
+    public async Task ForRunAsync_points_at_the_pqs_credentials_when_require_pqs_was_refused_the_login()
+    {
+        var error = new StringWriter();
+        var wrongPassword = new PostgresException("password authentication failed for user \"cnadmin\"", "FATAL", "FATAL", "28P01");
+
+        var exitCode = await DemoExitCode.ForRunAsync(
+            _ => Task.FromException(PqsRequirementNotMetException.Unavailable(wrongPassword)),
+            error,
+            CancellationToken.None);
+
+        exitCode.Should().Be(69);
+        error.ToString().Should().Contain("--require-pqs was set, but PQS is not available.");
+        error.ToString().Should().Contain("check the Username and Password in CANTON_LOCALNET_<SLOT>_PQS_CONNECTION_STRING");
+        error.ToString().Should().NotContain("make up PQS=true");
+        error.ToString().Should().NotContain("lagging");
+    }
+
+    [Fact]
     public async Task ForRunAsync_says_sections_1_to_5_passed_for_a_projection_report_failure()
     {
         var error = new StringWriter();
@@ -291,7 +391,7 @@ public class DemoExitCodeTests
             error,
             CancellationToken.None);
 
-        exitCode.Should().Be(DemoExitCode.VerificationFailed);
+        exitCode.Should().Be(65);
         error.ToString().Should().NotContain("Canton LocalNet is not reachable");
         error.ToString().Should().NotContain("did not respond");
     }

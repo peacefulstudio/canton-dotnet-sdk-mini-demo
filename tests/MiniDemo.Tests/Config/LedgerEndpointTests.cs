@@ -23,7 +23,7 @@ public class LedgerEndpointTests
     {
         var env = new Dictionary<string, string?>();
 
-        LedgerEndpoint.Resolve(env).Should().Be(LedgerEndpoint.DefaultGrpcAddress);
+        LedgerEndpoint.Resolve(env).Should().Be("http://localhost:11901");
     }
 
     [Fact]
@@ -31,7 +31,7 @@ public class LedgerEndpointTests
     {
         var env = new Dictionary<string, string?> { [LedgerEndpoint.GrpcAddressEnv] = "   " };
 
-        LedgerEndpoint.Resolve(env).Should().Be(LedgerEndpoint.DefaultGrpcAddress);
+        LedgerEndpoint.Resolve(env).Should().Be("http://localhost:11901");
     }
 
     [Fact]

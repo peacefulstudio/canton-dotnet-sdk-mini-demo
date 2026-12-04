@@ -27,6 +27,7 @@ internal static class PqsLane
 
     private const string SlotSuffix = "-validator-1";
     private const string SlotWithoutPqsDatabase = "d-validator-1";
+    private static readonly HashSet<string> SlotsMakeUpStartsPqsFor = ["a-validator-1", "b-validator-1", "c-validator-1"];
 
     internal static async Task RunAsync(
         int section,
@@ -282,9 +283,29 @@ internal static class PqsLane
     private static void WriteUnavailableHint(Exception exception, bool requirePqs, string connectionString, TextWriter output)
     {
         var consequence = requirePqs ? "--require-pqs is set, so the run fails." : "skipping.";
-        output.WriteLine($"  PQS is not available ({PqsAvailability.DescribeCause(exception)}); {consequence} {HowToEnable(connectionString)}");
+        var nextStep = PqsAvailability.Classify(exception) switch
+        {
+            PqsUnavailableReason.Unreachable => HowToFixTheAddress(connectionString),
+            PqsUnavailableReason.Rejected => HowToFixTheLogin(connectionString),
+            _ => HowToEnable(connectionString),
+        };
+        output.WriteLine($"  PQS is not available ({PqsAvailability.DescribeCause(exception)}); {consequence} {nextStep}");
         if (PqsAvailability.IsConnectionRefusedAnywhere(exception))
             output.WriteLine(HowToReachPostgres(connectionString));
+    }
+
+    private static string HowToFixTheAddress(string connectionString)
+    {
+        var slotKey = PqsConnectionString.SlotEnvKeyOf(connectionString);
+        return $"Could not reach Postgres at {PqsConnectionString.Endpoint(connectionString)}. " +
+               $"Check the Host and Port of CANTON_LOCALNET_{slotKey}_PQS_CONNECTION_STRING (or CANTON_LOCALNET_{slotKey}_PQS_PORT).";
+    }
+
+    private static string HowToFixTheLogin(string connectionString)
+    {
+        var slotKey = PqsConnectionString.SlotEnvKeyOf(connectionString);
+        return $"Postgres at {PqsConnectionString.Endpoint(connectionString)} rejected the login. " +
+               $"Check the Username and Password in CANTON_LOCALNET_{slotKey}_PQS_CONNECTION_STRING.";
     }
 
     private static string HowToReachPostgres(string connectionString)
@@ -300,11 +321,10 @@ internal static class PqsLane
 
     private static string HowToEnable(string connectionString)
     {
-        var database = PqsConnectionString.ContainerName(connectionString);
-        if (database == PqsConnectionString.ContainerName(PqsConnectionString.DefaultConnectionString))
+        var slot = SlotOf(PqsConnectionString.ContainerName(connectionString));
+        if (SlotsMakeUpStartsPqsFor.Contains(slot))
             return "Run `make up PQS=true` to enable it.";
 
-        var slot = SlotOf(database);
         return slot == SlotWithoutPqsDatabase
             ? $"{slot} has no PQS database."
             : $"`make up PQS=true` does not start PQS for {slot}; run `make up PQS_SLOTS={ShortSlotOf(slot)}` to start it.";

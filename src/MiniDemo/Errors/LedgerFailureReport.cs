@@ -25,7 +25,9 @@ internal static partial class LedgerFailureReport
         AddField(lines, "code", CodeOf(exception));
         AddField(lines, "status", StatusOf(exception));
         AddField(lines, "message", DamlFailureMessage.Summarize(detail));
+        AddField(lines, "state", StateOf(exception.CommitState));
         AddField(lines, "command id", exception.CommandId?.Value);
+        AddField(lines, "update id", exception.UpdateId);
         AddField(lines, "hint", HintOf(exception));
         writer.WriteLine(string.Join('\n', lines));
     }
@@ -50,11 +52,20 @@ internal static partial class LedgerFailureReport
             ? exception.Category is { } category ? $"{errorId} ({category})" : errorId
             : null;
 
+    private static string? StateOf(CommitState state) => state switch
+    {
+        CommitState.Committed => "committed: do not resubmit this command; its result did not match what the demo expected",
+        CommitState.Unknown => "unknown: the command may have committed; look its command id up before resubmitting",
+        _ => null,
+    };
+
     private static string? StatusOf(LedgerOperationException exception) =>
         exception.ErrorId is null && exception.Status is TransportStatus.Grpc grpc
             ? grpc.StatusCode.ToString()
             : null;
 
     private static string? HintOf(LedgerOperationException exception) =>
-        exception.ErrorId is null ? UnstructuredFailureHint : ErrorHint.For(exception.ErrorId);
+        exception.CommitState != CommitState.NotCommitted ? null
+        : exception.ErrorId is null ? UnstructuredFailureHint
+        : ErrorHint.For(exception.ErrorId);
 }

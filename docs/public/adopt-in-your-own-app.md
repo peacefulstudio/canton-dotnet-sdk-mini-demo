@@ -13,7 +13,6 @@ This demo *is* the template. To do the same in your own project:
    dotnet add package Daml.Runtime
    dotnet add package Canton.Ledger.Grpc.Client   # gRPC Ledger API
    dotnet add package Canton.Ledger.Rest.Client   # JSON Ledger API — same abstractions, other wire
-   dotnet add package Canton.Ledger.Kernel
    dotnet add package Microsoft.Extensions.DependencyInjection
    dotnet add package Microsoft.Extensions.Configuration.Json   # or reference Microsoft.Extensions.Hosting, which brings both
    ```

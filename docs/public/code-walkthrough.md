@@ -32,10 +32,12 @@ environment variable; and `DarLocator` finds the built `.dar` (`MINI_DEMO_DAR` i
 ## Choosing the transport
 
 The client comes from dependency injection, and that is where the transport is decided. `Program.cs`
-builds one container per transport. Register the token provider **before** the client — both
-registrations fall back to `ITokenProvider.None` for any provider not already registered, so the order
-matters:
+builds one container per transport, each registering the same `ITokenProvider` next to the client. The
+provider asks the LocalNet fixture for a token on every call, so a refreshed token reaches the wire; a unit
+test drives the REST client through a stub HTTP handler, with the provider registered before and after the
+client, and checks that consecutive calls carry `token-1` then `token-2`:
 
+<!-- excerpt: src/MiniDemo/Program.cs -->
 ```csharp
 using Canton.Ledger.Abstractions;
 using Canton.Ledger.Grpc.Client;
@@ -77,6 +79,7 @@ the token provider.
 Everything downstream of that array is shared. The whole difference between reaching Canton over gRPC
 and reaching it over HTTP is the registration call:
 
+<!-- excerpt: src/MiniDemo/Program.cs -->
 ```diff
      .AddSingleton(tokenProvider)
 -    .AddLedgerClient(options => options.GrpcAddress = grpcAddress)
@@ -90,7 +93,7 @@ and reaching it over HTTP is the registration call:
 `HttpAddress` is the **JSON Ledger API** base URL — not `GrpcAddress`, and not the gRPC port.
 `UserId` is optional: left unset, the participant derives it from the token; the demo passes
 `fixture.ValidatorUserId`, the same ledger user it granted act-as rights to during bootstrap. Both
-transport packages ship on the same `0.8.1` line, pinned centrally (see
+transport packages ship on the same `0.8.2` line, pinned centrally (see
 [Pinned versions](project-layout-and-versions.md#pinned-versions)).
 
 Either call registers one adapter resolvable as the same five service types — `ICantonLedgerClient`,
@@ -115,6 +118,7 @@ The command-submission calls read almost exactly like the domain language — an
 the point, because it is what makes them portable. These are the runner's issuance and transfer
 methods, with their console output elided and `DemoAsset` aliasing the generated `MiniDemo.Asset.Asset`:
 
+<!-- excerpt: src/MiniDemo/MiniDemoRunner.cs -->
 ```csharp
 internal static async Task<ContractId<Instrument>> CreateInstrumentAsync(
     ILedgerWriter ledgerClient, Instrument instrument, string transportName, ResultStyle style, CancellationToken ct)
@@ -175,7 +179,8 @@ internal static async Task<ContractId<ITransferInstruction>> ProposeAsync(
             $"TransferFactory_Transfer returned {result.Output.GetType().Name}; a two-step transfer must " +
             "leave a pending transfer instruction for the receiver to accept.");
 
-    return pending.Value.TransferInstructionCid;
+    var instructionCid = pending.Value.TransferInstructionCid;
+    return instructionCid;
 }
 
 internal static async Task<ContractId<DemoAsset>> AcceptWithDisclosureAsync(
@@ -201,7 +206,8 @@ internal static async Task<ContractId<DemoAsset>> AcceptWithDisclosureAsync(
             $"TransferInstruction_Accept returned {result.Output.GetType().Name}; " +
             "accepting must complete the transfer into exactly one holding for bob.");
 
-    return new ContractId<DemoAsset>(completed.Value.ReceiverHoldingCids[0].Value);
+    var receivedCid = new ContractId<DemoAsset>(completed.Value.ReceiverHoldingCids[0].Value);
+    return receivedCid;
 }
 
 internal static async Task VerifyTotalSupplyAsync(
@@ -253,6 +259,7 @@ Observing the transfer takes the two ledger-end offsets the runner recorded arou
 the accept, and drains the typed update stream on each transport (the logic is the same on both; only
 the registered client differs). The excerpt omits the console output and the `EnsureInsideWindow` helper:
 
+<!-- excerpt: src/MiniDemo/Ledger/UpdateStreamObserver.cs -->
 ```csharp
 internal static async Task ObserveCreatedAsync(
     Func<CancellationToken, IAsyncEnumerable<ContractStreamEvent<DemoAsset>>> openStream,
@@ -323,6 +330,7 @@ Infrastructure faults carry a `TransportStatus` you can match on, so "the networ
 distinguishable from "the ledger said no". This is a documentation excerpt, not something the demo
 runs live:
 
+<!-- excerpt: illustrative -->
 ```csharp
 var diagnosis = outcome switch
 {
@@ -392,10 +400,13 @@ contract id of bob's accepted holding — not "any row", which would leave a col
 empty one indistinguishable — bounded to 120s at a 500ms interval, with a progress line after 2s of
 silence.
 
-Two outcomes short-circuit that wait and print a hint instead of a result: a `PostgresException`
-with `SqlState 3D000` (no PQS database — `PqsAvailability.IsPqsUnavailable`, walking the exception chain
-via the same `ExceptionChain.Flatten` helper `LocalnetPreflight` uses) and a connection-refused
-`SocketException`, both meaning "PQS isn't running" rather than "PQS is behind". Once the probe
+Three kinds of failure short-circuit that wait and print a hint instead of a result
+(`PqsAvailability.Classify`, walking the exception chain via the same `ExceptionChain.Flatten` helper
+`LocalnetPreflight` uses). PQS is not running: a `PostgresException` with `SqlState 3D000`, `42883` or
+`42P01` (no PQS database, or one scribe never set up), or a connection-refused `SocketException`. Postgres
+cannot be reached: a host that does not resolve, a network that is unreachable, or a connect timeout.
+Postgres rejected the login: any `SqlState` of class `28`, such as `28P01` for a wrong password. None of
+them means "PQS is behind", so each hint names the real fix instead of telling you to wait. Once the probe
 contract is found, it runs one `IPqsClient.QueryAsync<Asset>(Filter.Field(Owner, bob), PqsPage(...))`
 and reports how many of bob's holdings PQS has projected, then one
 `NpgsqlHoldingsQuery` (`SELECT … FROM active(<IHolding type id>) WHERE contract_id = ANY(…)` over Npgsql,
@@ -428,9 +439,10 @@ The LocalNet-free logic is covered by **xUnit v3 unit tests** in `tests/MiniDemo
 - `LedgerFailureReportTests`, `DamlFailureMessageTests` and `ErrorHintTests` pin how a ledger failure that is not a connection problem is printed: the code with its category, the short message pulled out of Canton's interpretation-error text (the full message when it does not match), the command id when the exception carries one, and a hint only for a known error code. `DemoProgressTests` pins the step tracker, and the report tests pin the header with and without a step. `RunTimerTests` pins the `Done in <N>s` line against an injected `TimeProvider`.
 - `LedgerEndpointTests` covers both endpoint resolutions: the gRPC-address env var and its default, and the JSON Ledger API URL from `EndpointDiscovery`.
 - `LocalnetConfigurationTests` covers the up-front configuration check: the default and every non-default slot pass without a validator user id override, and an unknown profile produces an actionable message (exit `78`).
+- `DemoArgumentsTests` covers the command line: no argument or `--require-pqs` passes, and any other argument, such as `--require-pq` or `--require-pqs=true`, is named with the usage (exit `78`).
 - `LocalnetPreflightTests` covers the startup banner and the socket-error "unreachable" classifier; `ExceptionChainTests` pins the shared exception-chain walk (linear chains, `AggregateException` branches, de-duplication of a shared reference).
 - `PqsConnectionStringTests` covers the PQS connection-string env var and its default.
-- `PqsAvailabilityTests` and `PqsLaneTests` drive the PQS lane through `FakePqsClient` and a hand-rolled `IPqsClient` stub, all on millisecond-scale timeouts: the found, timeout and unavailable outcomes of the bounded wait, the projected-count report (assets and `IHolding` views listed by amount descending, ties by contract id) and the "still catching up" line. With `--require-pqs` they cover throwing on an unavailable, timed-out or still-incomplete-at-budget outcome, polling through a partial projection until it completes within the budget, and leaving a full first-pass projection unaffected.
+- `PqsAvailabilityTests` and `PqsLaneTests` drive the PQS lane through `FakePqsClient` and a hand-rolled `IPqsClient` stub, all on millisecond-scale timeouts: the found, timeout and unavailable outcomes of the bounded wait (PQS not running, Postgres unreachable, or the login rejected, each built from the exception shapes Npgsql throws), the projected-count report (assets and `IHolding` views listed by amount descending, ties by contract id) and the "still catching up" line. With `--require-pqs` they cover throwing on an unavailable, timed-out or still-incomplete-at-budget outcome, polling through a partial projection until it completes within the budget, and leaving a full first-pass projection unaffected.
 
 `FakePqsClient.WithQueryResults` returns its staged list unconditionally rather than applying the `PqsFilter`, so those tests stage the set a real filtered query would return rather than exercising the filtering itself.
 

@@ -26,7 +26,6 @@ flowchart TB
         grpc["Canton.Ledger.Grpc.Client<br/>AddLedgerClient · ICantonLedgerClient"]
         rest["Canton.Ledger.Rest.Client<br/>AddRestLedgerClient · ICantonLedgerClient"]
         pqs["Canton.Ledger.Pqs.Client<br/>AddPqsClient · IPqsClient"]
-        kernel["Canton.Ledger.Kernel<br/>OAuth2 / bearer token"]
         fixture["Peaceful.Canton.Localnet.Testing<br/>LocalnetFixture"]
     end
 
@@ -45,16 +44,13 @@ flowchart TB
     app --> grpc
     app --> rest
     app --> pqs
-    app --> kernel
     app --> fixture
-    grpc -->|"commands + ACS"| node
-    rest -->|"commands + ACS"| json
+    grpc -->|"commands + ACS<br/>bearer token"| node
+    rest -->|"commands + ACS<br/>bearer token"| json
     pqs -->|"SQL query (no auth token)"| pg
     node -.->|"projects async"| scribe
     scribe -.-> pg
     fixture --> json
-    kernel -. "bearer token" .-> node
-    kernel -. "bearer token" .-> json
 ```
 
 **The SDK's design stance:** a *thin, codegen-aware client* over the Ledger API — typed wrappers,

@@ -64,7 +64,7 @@ internal static class LocalnetPreflight
         ExceptionChain.Flatten(exception).Any(current => current is TimeoutException || IsGrpcDeadlineExceeded(current));
 
     private static bool IsGrpcDeadlineExceeded(Exception exception) =>
-        exception is LedgerOperationException { Status: TransportStatus.Grpc { StatusCode: GrpcStatusCode.DeadlineExceeded } };
+        exception is LedgerOperationException { Status: TransportStatus.Grpc { StatusCode: GrpcStatusCode.DeadlineExceeded }, ErrorId: null };
 
     public static void WriteConfigurationProblem(string problem, TextWriter writer) =>
         writer.WriteLine($"\nThe demo cannot start with this configuration.\n\n{problem}");
@@ -95,9 +95,16 @@ internal static class LocalnetPreflight
         var header = exception.PqsWasUnavailable
             ? "--require-pqs was set, but PQS is not available."
             : "--require-pqs was set, and PQS did not reach full projection within the bounded wait.";
-        var nextStep = exception.PqsWasUnavailable
-            ? "start PQS for the selected slot (`make up PQS=true` in canton-localnet starts it for a-validator-1; `make up PQS_SLOTS=b,c,sv` starts it for the other slots that have one) and re-run."
-            : "this is the read model lagging, stopped, or not yet caught up.";
+        var nextStep = exception.UnavailableReason switch
+        {
+            PqsUnavailableReason.NotRunning =>
+                "start PQS for the selected slot (`make up PQS=true` in canton-localnet starts it for a-validator-1, b-validator-1 and c-validator-1; `make up PQS_SLOTS=sv` starts it for sv-validator-1) and re-run.",
+            PqsUnavailableReason.Unreachable =>
+                "Postgres could not be reached: check the Host and Port of CANTON_LOCALNET_<SLOT>_PQS_CONNECTION_STRING (or CANTON_LOCALNET_<SLOT>_PQS_PORT) and re-run.",
+            PqsUnavailableReason.Rejected =>
+                "Postgres rejected the login: check the Username and Password in CANTON_LOCALNET_<SLOT>_PQS_CONNECTION_STRING and re-run.",
+            _ => "this is the read model lagging, stopped, or not yet caught up.",
+        };
         writer.WriteLine($"\n{header}\n\n{exception.Message}\n\n{LedgerProgress(exception.Stage)}, so the ledger is fine — {nextStep}");
     }
 

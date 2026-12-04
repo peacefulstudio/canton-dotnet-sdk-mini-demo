@@ -9,6 +9,7 @@ Back to the [README](../../README.md).
 `daml/daml/MiniDemo/Asset.daml` holds four templates. The instrument and the holding are short enough
 to read in full:
 
+<!-- excerpt: daml/daml/MiniDemo/Asset.daml -->
 ```daml
 template Instrument
   with

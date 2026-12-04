@@ -33,6 +33,11 @@ internal static class DemoExitCode
             LocalnetPreflight.WritePqsRequirementFailure(ex, error);
             return PqsRequirementNotMet;
         }
+        catch (LedgerOperationException ex) when (ex.CommitState == CommitState.Committed)
+        {
+            LedgerFailureReport.Write(ex, progress?.Current, error);
+            return VerificationFailed;
+        }
         catch (Exception ex) when (LocalnetPreflight.IsLocalnetUnreachable(ex))
         {
             LocalnetPreflight.WriteUnreachableHelp(ex, error);
