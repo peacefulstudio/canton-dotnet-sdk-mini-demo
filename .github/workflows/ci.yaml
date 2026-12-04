@@ -73,6 +73,9 @@ jobs:
             exit 1
           fi
           "${dpm}" install "${DAML_SDK_VERSION}"
+      - name: Install pinned Splice DARs
+        working-directory: daml
+        run: dpm install package
 
       - name: Build and test with no JDK reachable
         if: matrix.mode == 'Standalone'
@@ -109,6 +112,10 @@ jobs:
       - name: Build with dpm codegen-cs
         if: matrix.mode == 'Dpm'
         run: dotnet build MiniDemo.slnx --configuration Release -p:DamlCodegenMode=Dpm
+
+      - name: Run Daml Script tests
+        if: matrix.mode == 'Dpm'
+        run: make daml-test
 
       - name: Upload generated bindings
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

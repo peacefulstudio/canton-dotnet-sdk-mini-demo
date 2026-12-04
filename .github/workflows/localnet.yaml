@@ -44,6 +44,9 @@ jobs:
             exit 1
           fi
           "${dpm}" install "${DAML_SDK_VERSION}"
+      - name: Install pinned Splice DARs
+        working-directory: daml
+        run: dpm install package
 
       - name: Build the demo, DAR and bindings included
         run: dotnet build src/MiniDemo/MiniDemo.csproj

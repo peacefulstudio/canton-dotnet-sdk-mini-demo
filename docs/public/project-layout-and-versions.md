@@ -8,9 +8,8 @@ Back to the [README](../../README.md).
 
 ```
 daml/
-  daml.yaml                       # sdk-version 3.7.1, Daml-LF 2.3, package canton-mini-demo-h3c507af1f40c 0.1.0
+  daml.yaml                       # sdk-version 3.7.1, Daml-LF 2.3, package canton-mini-demo-hc420c9ac21bb 0.1.0
   daml/MiniDemo/Asset.daml        # Instrument, Asset (IHolding), AssetTransferFactory, AssetTransferInstruction
-  dars/                           # Splice token-standard DARs: holding-v2, metadata-v1, transfer-instruction-v2
   test/                           # Daml Script tests: accept, reject, withdraw, late accept, partial transfer (plus the shared setup script, which `dpm test` also reports)
 scripts/
   compute-package-name.sh         # derives the hash-suffixed Daml package name that daml/daml.yaml pins
@@ -74,7 +73,7 @@ LICENSE                           # Apache-2.0
 NOTICE                            # attribution notice
 ```
 
-`daml/daml.yaml` drives `dpm build`. The `Daml.Codegen.CSharp.MSBuild` package runs that build and generates the
+`daml/daml.yaml` pins the Holding V2, Metadata V1 and Transfer Instruction V2 DARs to the Splice 0.10.3 commit. The `Daml.Codegen.CSharp.MSBuild` package runs that build and generates the
 bindings from the DAR; in `Dpm` mode it pins the `dpm-codegen-cs` OCI component itself, by version and digest.
 
 
@@ -84,7 +83,7 @@ bindings from the DAR; in `Dpm` mode it pins the `dpm-codegen-cs` OCI component 
 |-----------|---------|
 | Daml SDK (`dpm install`) | `3.7.1` |
 | Daml-LF target (`--target`) | `2.3` |
-| `dpm` launcher | `>= 1.0.20` (pin the installer to `3.7.1`, which lands `1.1.1-snapshot-20261102.208.0.v13b5087`) |
+| `dpm` launcher | `>= 1.1.0` (pin the installer to `3.7.1`, which lands `1.1.1-snapshot-20261102.208.0.v13b5087`) |
 | `Daml.Codegen.CSharp.MSBuild` | `0.8.2` (its `Dpm` mode pins the `dpm-codegen-cs` component `0.8.2` by digest) |
 | `Daml.Runtime` | `0.8.2` |
 | `Daml.Ledger.Abstractions` | `0.8.2` |

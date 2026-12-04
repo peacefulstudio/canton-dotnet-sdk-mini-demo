@@ -92,7 +92,7 @@ The **factory's observers** are its `users`. Alice has to see the factory to exe
 its factory to wallets instead.
 
 The **interface instance** makes every `Asset` a Splice token-standard holding (`HoldingV2.Holding`,
-from the `splice-api-token-holding-v2` and `splice-api-token-metadata-v1` DARs under `daml/dars/`,
+from the `splice-api-token-holding-v2` and `splice-api-token-metadata-v1` DARs from Splice,
 declared as `data-dependencies` next to `splice-api-token-transfer-instruction-v2`). Its view says
 the owner holds `amount` units of the instrument named `name`, administered by the issuer, with the
 contract's `lock`, so a wallet that only speaks `IHolding` sees alice's pending 42 GOLD as locked

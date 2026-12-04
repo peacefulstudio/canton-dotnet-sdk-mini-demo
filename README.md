@@ -55,12 +55,13 @@ The SDK is a thin, codegen-aware client over the Ledger API, with no in-process 
 
 ## Quickstart
 
-You need the **.NET SDK major version 11** (`11.0.100` or a later `11.x`; a newer major such as 12 is refused by `global.json`, so [install .NET 11](docs/public/quickstart-details.md#get-the-net-11-sdk) if your package manager ships another one), **`dpm` `>= 1.0.20`** (it builds the Daml package into a DAR) and a running **Canton LocalNet** from [`canton-localnet`](https://github.com/peacefulstudio/canton-localnet) (`make up`, or `make up PQS=true` for section 6 and `--require-pqs`; this repo does not start one). The demo is tested against LocalNet [`v0.10.3-1`](https://github.com/peacefulstudio/canton-localnet/releases/tag/v0.10.3-1) (Splice 0.10.3, Canton 3.7.4) or later. Docker and about 16 GB of RAM are needed for LocalNet. No private feed or credential is needed to build.
+You need the **.NET SDK major version 11** (`11.0.100` or a later `11.x`; a newer major such as 12 is refused by `global.json`, so [install .NET 11](docs/public/quickstart-details.md#get-the-net-11-sdk) if your package manager ships another one), **`dpm` `>= 1.1.0`** (it builds the Daml package into a DAR) and a running **Canton LocalNet** from [`canton-localnet`](https://github.com/peacefulstudio/canton-localnet) (`make up`, or `make up PQS=true` for section 6 and `--require-pqs`; this repo does not start one). The demo is tested against LocalNet [`v0.10.3-1`](https://github.com/peacefulstudio/canton-localnet/releases/tag/v0.10.3-1) (Splice 0.10.3, Canton 3.7.4) or later. Docker and about 16 GB of RAM are needed for LocalNet. No private feed or credential is needed to build.
 
 ```bash
 curl -sSL https://get.digitalasset.com/install/install.sh | sh -s -- 3.7.1
 export PATH="$HOME/.dpm/bin:$PATH"
 dpm install 3.7.1
+(cd daml && dpm install package)     # fetch the pinned Splice DARs
 
 dotnet build MiniDemo.slnx           # Daml → DAR → C# bindings → solution   [make build]
 dotnet run --project src/MiniDemo    # run the demo against LocalNet         [make run]
@@ -80,7 +81,7 @@ dotnet build MiniDemo.slnx -p:DamlCodegenMode=Dpm       # dpm codegen-cs        
 | Mode | Runs | Needs |
 |------|------|-------|
 | `Standalone` (default) | the .NET DAR decoder and emitter bundled in the package | the .NET SDK and `dpm` (to build the DAR); no JDK |
-| `Dpm` | `dpm codegen-cs`, pinned to the package's version and bundle digest | `dpm` `>= 1.0.20` and a JDK on `PATH` |
+| `Dpm` | `dpm codegen-cs`, pinned to the package's version and bundle digest | `dpm` `>= 1.1.0` and a JDK on `PATH` |
 
 Choose `Dpm` when `Standalone` cannot read your DAR, for example one built for Daml-LF 1.x such as Daml Finance's. `Standalone` reads Daml-LF 2.1 to 2.4 and 2.5-rc1, and a DAR outside that range fails the build with a message pointing at `Dpm`.
 

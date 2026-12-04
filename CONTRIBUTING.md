@@ -16,6 +16,7 @@ If you have direct write access to `peacefulstudio/canton-dotnet-sdk-mini-demo`
 ```bash
 git clone https://github.com/peacefulstudio/canton-dotnet-sdk-mini-demo.git
 cd canton-dotnet-sdk-mini-demo
+(cd daml && dpm install package)
 dotnet restore && dotnet build
 dotnet test
 ```
@@ -25,6 +26,7 @@ If you're an external contributor, **start by forking the repo** (see
 build and test commands inside the cloned tree are the same:
 
 ```bash
+(cd daml && dpm install package)
 dotnet restore && dotnet build
 dotnet test
 ```
@@ -32,7 +34,7 @@ dotnet test
 You'll need:
 
 - the [.NET SDK](https://dotnet.microsoft.com/download) — install the version pinned in this repo's `global.json`;
-- `dpm` `>= 1.0.20` (CI pins `1.1.1-snapshot-20261102.208.0.v13b5087`) and the Daml SDK named by `sdk-version` in `daml/daml.yaml`, because `dotnet build` runs `dpm build` to compile `daml/` into a DAR. The install commands are in [Quickstart details](docs/public/quickstart-details.md);
+- `dpm` `>= 1.1.0` (CI pins `1.1.1-snapshot-20261102.208.0.v13b5087`) and the Daml SDK named by `sdk-version` in `daml/daml.yaml`, because `dotnet build` runs `dpm build` to compile `daml/` into a DAR. The install commands are in [Quickstart details](docs/public/quickstart-details.md);
 - a JDK `17+` only for `-p:DamlCodegenMode=Dpm`; the default `Standalone` mode needs none.
 
 `dotnet test` runs the unit tests, which need no external services. The

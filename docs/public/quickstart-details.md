@@ -9,7 +9,7 @@ Back to the [README](../../README.md).
 | Tool | Version | Why |
 |------|---------|-----|
 | **.NET SDK** | major version **11** (`11.0.100` or a later `11.x`) | builds and runs the app (`dotnet --version`); `global.json` accepts no other major, older or newer |
-| **dpm** (Daml Package Manager) | `>= 1.0.20` | `dotnet build` runs `dpm build` to compile `daml/` into a DAR; `Dpm` mode also runs `dpm codegen-cs`, which needs the `oci://` component syntax and, from `1.0.20`, verifies component digests on a cache hit |
+| **dpm** (Daml Package Manager) | `>= 1.1.0` | `dpm install package` fetches Git-linked DARs for `dpm build`; `Dpm` mode also runs `dpm codegen-cs`, which needs the `oci://` component syntax and, from `1.0.20`, verifies component digests on a cache hit |
 | **JDK** (`Dpm` mode only) | `17+` | `dpm codegen-cs` runs a JVM helper to decode the DAR; the default `Standalone` mode needs no JDK |
 | **Docker + Compose** | Docker `>= 27`, Compose `>= 2.27` | runs the Canton LocalNet stack (`make up`); budget ~16 GB RAM for it |
 | **Canton LocalNet** | running | the ledger the demo talks to — this repo does **not** start one |
@@ -46,6 +46,7 @@ curl -sSL https://get.digitalasset.com/install/install.sh | sh -s -- 3.7.1
 export PATH="$HOME/.dpm/bin:$PATH"
 dpm --version               # expect 1.1.1-snapshot-20261102.208.0.v13b5087
 dpm install 3.7.1           # the SDK this demo builds against
+(cd daml && dpm install package)  # fetch the DARs pinned in daml/daml.yaml
 ```
 
 Bring up a LocalNet from [`peacefulstudio/canton-localnet`](https://github.com/peacefulstudio/canton-localnet)
@@ -117,7 +118,7 @@ whenever you change `Asset.daml`.
 
 ```bash
 dotnet build MiniDemo.slnx                              # Standalone (default): bundled decoder, no JDK   [make build]
-dotnet build MiniDemo.slnx -p:DamlCodegenMode=Dpm       # dpm codegen-cs: needs dpm >= 1.0.20 and a JDK   [make build-dpm]
+dotnet build MiniDemo.slnx -p:DamlCodegenMode=Dpm       # dpm codegen-cs: needs dpm >= 1.1.0 and a JDK   [make build-dpm]
 ```
 
 Both generate the same bindings. Choose `Dpm` when `Standalone` cannot read your DAR, for example one built
