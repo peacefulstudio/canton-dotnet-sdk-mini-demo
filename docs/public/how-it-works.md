@@ -17,7 +17,7 @@ flowchart TB
     end
 
     subgraph gen["⚙️  Generated at build time"]
-        bindings["MiniDemo.Contracts<br/>Instrument · Asset · AssetTransferFactory · AssetTransferInstruction<br/>TryCreateAsync / MintByKeyCommand / TotalSupplyByKeyCommand"]
+        bindings["MiniDemo.Contracts<br/>Instrument · Asset · AssetTransferFactory · AssetTransferInstruction<br/>TryCreateAsync / TryMintByKeyAsync / TryTotalSupplyByKeyAsync"]
     end
 
     subgraph sdk["📦  Canton .NET SDK — public NuGet (nuget.org)"]
@@ -140,7 +140,7 @@ sequenceDiagram
     App->>G: TryCreateAsync(Instrument{issuer, "GOLD"}) — outcome pattern-matched
     App->>R: TryCreateAsync(Instrument{issuer, "SILVER"}).OneOrThrowAsync()
     App->>G: TryCreateAsync(AssetTransferFactory{issuer, users = [alice, bob]})
-    App->>G: TrySubmitSingleAsync(MintByKeyCommand((issuer, "GOLD"), Mint{alice, 42}))
+    App->>G: TryMintByKeyAsync((issuer, "GOLD"), Mint{alice, 42})
     Net-->>App: alice holds 42 GOLD
 
     Note over App,Net: 3 · Token Standard V2 two-step transfer
@@ -158,14 +158,14 @@ sequenceDiagram
     G-->>App: Created{bob's accepted holding} inside (windowStart, windowEnd] ✓
     App->>R: SubscribeAsync<Asset>(bob, windowStart, windowEnd) with a 30 s deadline
     R-->>App: the same Created event at the same offset ✓
-    App->>G: TrySubmitSingleAsync(MintByKeyCommand((issuer, "GOLD"), Mint{bob, 10}))
-    App->>G: TrySubmitSingleAsync(TotalSupplyByKeyCommand((issuer, "GOLD")))
+    App->>G: TryMintByKeyAsync((issuer, "GOLD"), Mint{bob, 10})
+    App->>G: TryTotalSupplyByKeyAsync((issuer, "GOLD"), TotalSupply{})
     Net-->>App: 52 ✓
 
     Note over App,Net: 4 · Cross-transport verification
-    App->>G: SubscribeActiveAsync<Asset> + QueryActiveAsync<IHolding, HoldingView>(bob)
+    App->>G: SnapshotAsync(Asset.Key) + QueryActiveAsync<IHolding, HoldingView>(bob)
     G-->>App: both of bob's holdings — the one accepted over REST and the one minted over gRPC
-    App->>R: SubscribeActiveAsync<Asset> + QueryActiveAsync<IHolding, HoldingView>(bob)
+    App->>R: SnapshotAsync(Asset.Key) + QueryActiveAsync<IHolding, HoldingView>(bob)
     R-->>App: the same contract ids, keys and views ✓
 
     Note over App,Net: 5 · Failure lane — expected rejections as typed values
@@ -179,7 +179,7 @@ sequenceDiagram
     Net-->>App: found once scribe projects it, or a timeout/unavailable hint
     App->>Net: IPqsClient.QueryAsync(Filter.Field(Owner, bob), PqsPage) — SQL, no participant round trip
     Net-->>App: "PQS projected N of M Asset contract(s) owned by bob"
-    App->>Net: NpgsqlHoldingsQuery — SELECT … FROM active(IHolding) WHERE contract_id = ANY(bob's holdings)
+    App->>Net: IPqsClient.FetchByIdAsync<IHolding, HoldingView> — once per bob's holdings
     Net-->>App: "PQS projected N of M of them as IHolding views"
 ```
 
@@ -193,9 +193,8 @@ bearer token minted by the fixture.
 create: `GOLD` over gRPC, pattern-matching the returned `ExerciseOutcome`, and `SILVER` over REST,
 unwrapped with `OneOrThrowAsync`. The rest of the run uses `GOLD`. The `AssetTransferFactory` lists
 alice and bob as observers, so both can see the factory they exercise. Alice's 42 GOLD is minted **by
-key**: `Instrument.MintByKeyCommand((issuer, "GOLD"), …)` builds an `ExerciseByKeyCommand` that
-`TrySubmitSingleAsync` submits, and the runner reads the one `Asset` it created from the committed
-transaction.
+key**: `Instrument.TryMintByKeyAsync((issuer, "GOLD"), …)` submits an `ExerciseByKeyCommand`, and the
+outcome's typed result is the `ContractId<Asset>` the `Mint` choice returned.
 
 **The two-step transfer.** Alice exercises `TransferFactory_Transfer` through the Splice
 `ITransferFactory` interface. The factory archives her 42 GOLD, re-creates it with a

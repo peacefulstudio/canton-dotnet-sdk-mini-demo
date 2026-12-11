@@ -85,7 +85,7 @@ validator (one Daml module, one program). For a non-default slot the gRPC addres
 Every slot's validator ledger user id has a default in the `canton-localnet` testing
 package, so `CANTON_LOCALNET_VALIDATOR_USER_ID` is only for a rotated id. An unknown `CANTON_LOCALNET_PROFILE` makes the demo stop before it touches the ledger and exit `78` (so does a missing built `.dar`, or a `MINI_DEMO_DAR` that points nowhere), as does `sv-validator-1` until you set its token URL, client id and client secret (it has no defaults for them).
 
-PQS follows the slot too: the demo reads the Postgres database `pqs-<slot>` (for example `pqs-c-validator-1`) on the same host, port and credentials as the default, or the connection string in `CANTON_LOCALNET_<SLOT>_PQS_CONNECTION_STRING`. If your LocalNet publishes Postgres on a host port other than `5432`, set only `CANTON_LOCALNET_<SLOT>_PQS_PORT` (for example `5433`) instead of writing the whole connection string; the connection string wins when both are set. `make up PQS=true` starts PQS for `a-validator-1`, `b-validator-1` and `c-validator-1` (`make up PQS_SLOTS=sv` starts it for `sv-validator-1`), yet Postgres creates the `pqs-a-validator-1`, `pqs-b-validator-1`, `pqs-c-validator-1` and `pqs-sv-validator-1` databases. On a slot whose PQS is not running, such as sv after `make up PQS=true`, that database exists but stays empty (no tables, no `active` function), so the read fails with SQLSTATE `42883` or `42P01`; `d-validator-1` has no PQS database at all (SQLSTATE `3D000`). The demo treats all of these alike: section 6 reports PQS as not available and moves on (or exits `69` under `--require-pqs`).
+PQS follows the slot too: the demo reads the Postgres database `pqs-<slot>` (for example `pqs-c-validator-1`) on the same host, port and credentials as the default, or the connection string in `CANTON_LOCALNET_<SLOT>_PQS_CONNECTION_STRING`. If your LocalNet publishes Postgres on a host port other than `5432`, set only `CANTON_LOCALNET_<SLOT>_PQS_PORT` (for example `5433`) instead of writing the whole connection string; the connection string wins when both are set. `make up PQS=true` starts PQS for `a-validator-1`, `b-validator-1` and `c-validator-1` (`make up PQS_SLOTS=sv` starts it for `sv-validator-1`), and Postgres creates a slot's `pqs-<slot>` database only when that slot's PQS is on. A slot whose PQS is not running, such as sv after `make up PQS=true`, has no database, and the connection fails with `database "pqs-<slot>" does not exist` (SQLSTATE `3D000`); `d-validator-1` has no PQS at all, so the same applies. A Postgres volume kept from an older LocalNet release can still hold an empty database for such a slot (no tables, no `active` function) until `canton-localnet down --volumes`, and the read then fails with SQLSTATE `42883` or `42P01`. The demo treats all of these alike: section 6 reports PQS as not available and moves on (or exits `69` under `--require-pqs`).
 
 > **No private feed, token, or credential is needed to build.** Every SDK package restores from
 > **public nuget.org** â€” `NuGet.config` lists `nuget.org` only. `dotnet restore` / `dotnet build`
@@ -212,8 +212,8 @@ flag, an unavailable or a timed-out-with-nothing outcome exits `69` right away â
 polling until it either reaches `N of N` on both queries or exhausts the same 120s budget, and in the
 latter case also exits `69` instead of `0`.
 
-Reproducing this output needs LocalNet [`v0.10.3-1`](https://github.com/peacefulstudio/canton-localnet/releases/tag/v0.10.3-1)
-or later (Splice 0.10.3, Canton 3.7.4). SDK 0.8.2 supports Canton 3.7 only, and the `v0.9.x` releases run Canton 3.6.
+Reproducing this output needs LocalNet [`v0.10.6-1`](https://github.com/peacefulstudio/canton-localnet/releases/tag/v0.10.6-1)
+or later (Splice 0.10.6, Canton 3.7.7). SDK 0.8.3 supports Canton 3.7 only, and the `v0.9.x` releases run Canton 3.6.
 </details>
 
 ## See the whole run as one trace

@@ -45,13 +45,14 @@ public class PqsLaneTests
         var staged = new Contract<DemoAsset>(new ContractId<DemoAsset>("asset-2"), asset);
         var pqsClient = FakePqsClient.Create()
             .WithQueryResults(staged)
+            .WithInterfaceQueryResults<IHolding, HoldingView>()
             .Build();
         var writtenAssets = new[] { new WrittenAsset(Transport(), new ContractId<DemoAsset>("asset-2"), new AssetKey("issuer", "GOLD")) };
         var writer = new StringWriter();
 
         await PqsLane.RunAsync(
             5, pqsClient, PqsConnectionString.DefaultConnectionString, writtenAssets, Alice, "alice", writer,
-            ShortTimeout, ShortPollInterval, LongProgressAfter, false, CancellationToken.None, FakeHoldingsQuery());
+            ShortTimeout, ShortPollInterval, LongProgressAfter, false, CancellationToken.None);
 
         var report = writer.ToString();
         report.Should().Contain("PQS projected 1 of 1 Asset contract(s) owned by alice");
@@ -75,14 +76,14 @@ public class PqsLaneTests
         var unrelated = holding with { Id = new ContractId<IHolding>("other-holding") };
         var pqsClient = FakePqsClient.Create()
             .WithQueryResults(staged)
+            .WithInterfaceQueryResults(holding, unrelated)
             .Build();
         var writtenAssets = new[] { new WrittenAsset(Transport(), new ContractId<DemoAsset>("asset-2"), new AssetKey("issuer", "GOLD")) };
         var writer = new StringWriter();
 
         await PqsLane.RunAsync(
             5, pqsClient, PqsConnectionString.DefaultConnectionString, writtenAssets, Alice, "alice", writer,
-            ShortTimeout, ShortPollInterval, LongProgressAfter, false, CancellationToken.None,
-            FakeHoldingsQuery(holding, unrelated));
+            ShortTimeout, ShortPollInterval, LongProgressAfter, false, CancellationToken.None);
 
         var report = writer.ToString();
         report.Should().Contain("PQS projected 1 of 1 of them as IHolding views");
@@ -97,6 +98,7 @@ public class PqsLaneTests
         var staged = new Contract<DemoAsset>(new ContractId<DemoAsset>("asset-2"), asset);
         var pqsClient = FakePqsClient.Create()
             .WithQueryResults(staged)
+            .WithInterfaceQueryResults<IHolding, HoldingView>()
             .Build();
         var writtenAssets = new[]
         {
@@ -107,7 +109,7 @@ public class PqsLaneTests
 
         await PqsLane.RunAsync(
             5, pqsClient, PqsConnectionString.DefaultConnectionString, writtenAssets, Alice, "alice", writer,
-            ShortTimeout, ShortPollInterval, LongProgressAfter, false, CancellationToken.None, FakeHoldingsQuery());
+            ShortTimeout, ShortPollInterval, LongProgressAfter, false, CancellationToken.None);
 
         var report = writer.ToString();
         report.Should().Contain("PQS projected 1 of 2 Asset contract(s) owned by alice");
@@ -412,6 +414,7 @@ public class PqsLaneTests
         var amounts = new (string Id, decimal Amount)[] { ("a-low", 10m), ("c-tie", 42m), ("b-tie", 42m) };
         var pqsClient = FakePqsClient.Create()
             .WithQueryResults(amounts.Select(entry => StagedAsset(entry.Id, entry.Amount)).ToArray())
+            .WithInterfaceQueryResults(amounts.Select(entry => Holding(entry.Id, entry.Amount)).ToArray())
             .Build();
         var writtenAssets = amounts
             .Select(entry => new WrittenAsset(Transport(), new ContractId<DemoAsset>(entry.Id), new AssetKey("issuer", "GOLD")))
@@ -420,8 +423,7 @@ public class PqsLaneTests
 
         await PqsLane.RunAsync(
             5, pqsClient, PqsConnectionString.DefaultConnectionString, writtenAssets, Alice, "alice", writer,
-            ShortTimeout, ShortPollInterval, LongProgressAfter, false, CancellationToken.None,
-            FakeHoldingsQuery(amounts.Select(entry => Holding(entry.Id, entry.Amount)).ToArray()));
+            ShortTimeout, ShortPollInterval, LongProgressAfter, false, CancellationToken.None);
 
         var lines = writer.ToString().Split('\n');
         var assetOrder = lines.Where(line => line.Contains("name=GOLD")).Select(line => line.Trim().Split(' ')[0]).ToArray();
@@ -459,14 +461,14 @@ public class PqsLaneTests
                 new Metadata(new Dictionary<string, string>())));
         var pqsClient = FakePqsClient.Create()
             .WithQueryResults(staged)
+            .WithInterfaceQueryResults(holding)
             .Build();
         var writtenAssets = new[] { new WrittenAsset(Transport(), new ContractId<DemoAsset>("asset-2"), new AssetKey("issuer", "GOLD")) };
         var writer = new StringWriter();
 
         await PqsLane.RunAsync(
             5, pqsClient, PqsConnectionString.DefaultConnectionString, writtenAssets, Alice, "alice", writer,
-            ShortTimeout, ShortPollInterval, LongProgressAfter, true, CancellationToken.None,
-            FakeHoldingsQuery(holding));
+            ShortTimeout, ShortPollInterval, LongProgressAfter, true, CancellationToken.None);
 
         var report = writer.ToString();
         report.Should().Contain("PQS projected 1 of 1 Asset contract(s) owned by alice");
@@ -505,13 +507,13 @@ public class PqsLaneTests
                 return Task.FromResult(owned);
             },
         };
-        var holdingsFilterQuery = FakeHoldingsQuery(contractIds =>
+        stub.HoldingFetchBehavior = contractId =>
         {
             IReadOnlyList<InterfaceContract<IHolding, HoldingView>> holdings = attempt == 1
                 ? new[] { holdingTwo }
                 : new[] { holdingTwo, holdingThree };
-            return holdings.Where(holding => contractIds.Contains(holding.Id.Value)).ToList();
-        });
+            return Task.FromResult(holdings.FirstOrDefault(holding => holding.Id == contractId));
+        };
         var writtenAssets = new[]
         {
             new WrittenAsset(Transport(), new ContractId<DemoAsset>("asset-2"), new AssetKey("issuer", "GOLD")),
@@ -521,7 +523,7 @@ public class PqsLaneTests
 
         await PqsLane.RunAsync(
             5, stub, PqsConnectionString.DefaultConnectionString, writtenAssets, Alice, "alice", writer,
-            ShortTimeout, ShortPollInterval, LongProgressAfter, true, CancellationToken.None, holdingsFilterQuery);
+            ShortTimeout, ShortPollInterval, LongProgressAfter, true, CancellationToken.None);
 
         var report = writer.ToString();
         report.Should().Contain("PQS projected 2 of 2 Asset contract(s) owned by alice");
@@ -549,7 +551,7 @@ public class PqsLaneTests
 
         var act = () => PqsLane.RunAsync(
             5, stub, PqsConnectionString.DefaultConnectionString, writtenAssets, Alice, "alice", writer,
-            ShortTimeout, ShortPollInterval, LongProgressAfter, true, CancellationToken.None, FakeHoldingsQuery());
+            ShortTimeout, ShortPollInterval, LongProgressAfter, true, CancellationToken.None);
 
         (await act.Should().ThrowAsync<PqsRequirementNotMetException>())
             .Which.Message.Should().Contain("PQS projected 1 of 2 Asset contract(s) and 0 of 2 IHolding view(s)");
@@ -571,7 +573,7 @@ public class PqsLaneTests
 
         var act = () => PqsLane.RunAsync(
             5, stub, PqsConnectionString.DefaultConnectionString, writtenAssets, Alice, "alice", writer,
-            ShortTimeout, ShortPollInterval, LongProgressAfter, true, CancellationToken.None, FakeHoldingsQuery());
+            ShortTimeout, ShortPollInterval, LongProgressAfter, true, CancellationToken.None);
 
         (await act.Should().ThrowAsync<PqsRequirementNotMetException>())
             .Which.Message.Should().Contain("PQS projected 1 of 1 Asset contract(s) and 0 of 1 IHolding view(s)");
@@ -598,7 +600,7 @@ public class PqsLaneTests
 
         var act = () => PqsLane.RunAsync(
             5, stub, PqsConnectionString.DefaultConnectionString, writtenAssets, Alice, "alice", writer,
-            budget, pollInterval, TimeSpan.Zero, true, CancellationToken.None, FakeHoldingsQuery());
+            budget, pollInterval, TimeSpan.Zero, true, CancellationToken.None);
 
         await act.Should().ThrowAsync<PqsRequirementNotMetException>();
         wallClock.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(450));
@@ -661,14 +663,6 @@ public class PqsLaneTests
 
         writer.ToString().Should().Contain("Waiting for PQS to project Asset asset-1");
     }
-
-    private static PqsLane.HoldingsFilterQuery FakeHoldingsQuery(
-        Func<IReadOnlyCollection<string>, IReadOnlyList<InterfaceContract<IHolding, HoldingView>>> resolve) =>
-        (_, contractIds, _) => Task.FromResult(resolve(contractIds));
-
-    private static PqsLane.HoldingsFilterQuery FakeHoldingsQuery(
-        params InterfaceContract<IHolding, HoldingView>[] holdings) =>
-        FakeHoldingsQuery(contractIds => holdings.Where(holding => contractIds.Contains(holding.Id.Value)).ToList());
 
     private static LedgerTransport Transport() =>
         new("gRPC", "http://localhost:11901", FakeLedgerClient.Create().Build());

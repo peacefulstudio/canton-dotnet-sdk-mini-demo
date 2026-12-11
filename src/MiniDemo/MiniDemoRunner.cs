@@ -233,7 +233,7 @@ internal sealed class MiniDemoRunner
             .OneOrThrow();
         Console.WriteLine(
             $"  create   AssetTransferFactory(issuer, users = alice, bob) over {transportName} -> {factoryCid.Value}");
-        return new ContractId<ITransferFactory>(factoryCid.Value);
+        return factoryCid.ToInterfaceContractId<AssetTransferFactory, ITransferFactory>();
     }
 
     internal static async Task<ContractId<DemoAsset>> MintByKeyAsync(
@@ -246,13 +246,14 @@ internal sealed class MiniDemoRunner
         string transportName,
         CancellationToken ct)
     {
-        var outcome = await ledgerClient.TrySubmitSingleAsync(
-            Instrument.MintByKeyCommand(instrumentKey.ToDaml(), new Instrument.Mint(owner, amount)),
-            new SubmitterInfo(issuer),
+        var outcome = await Instrument.TryMintByKeyAsync(
+            ledgerClient,
+            instrumentKey.ToDaml(),
+            new Instrument.Mint(owner, amount),
+            issuer,
             workflowId: WorkflowId,
             cancellationToken: ct);
-        var transaction = outcome.OneOrThrow();
-        var minted = transaction.Single<DemoAsset>();
+        var minted = outcome.OneOrThrow().Result;
         Console.WriteLine(
             $"  mint     {AmountFormat.Display(amount)} {instrumentKey.Name} to {ownerLabel}, by key {instrumentKey} " +
             $"over {transportName} -> {minted.Value}");
@@ -270,7 +271,7 @@ internal sealed class MiniDemoRunner
             InstrumentId: new InstrumentId(parties.Issuer, instrumentKey.Name),
             RequestedAt: wholeSecondNow - ClockSkewAllowance,
             ExecuteBefore: wholeSecondNow + AcceptanceWindow,
-            InputHoldingCids: [new ContractId<IHolding>(aliceHoldingCid.Value)],
+            InputHoldingCids: [aliceHoldingCid.ToInterfaceContractId<DemoAsset, IHolding>()],
             Meta: EmptyMetadata);
         return new TransferProposal(parties, transfer);
     }
@@ -347,8 +348,7 @@ internal sealed class MiniDemoRunner
         ContractId<DemoAsset> lockedHoldingCid,
         TextWriter output,
         bool requirePqs,
-        CancellationToken ct,
-        PqsLane.HoldingsFilterQuery? holdingsFilterQuery = null)
+        CancellationToken ct)
     {
         if (pqsClient is null)
             return;
@@ -364,8 +364,7 @@ internal sealed class MiniDemoRunner
                 PqsLane.DefaultPollInterval,
                 PqsLane.DefaultProgressAfter,
                 requirePqs,
-                ct,
-                holdingsFilterQuery);
+                ct);
             if (projected is null)
                 return;
 
@@ -408,13 +407,15 @@ internal sealed class MiniDemoRunner
     internal static async Task VerifyTotalSupplyAsync(
         ILedgerWriter ledgerClient, AssetKey instrumentKey, Party issuer, string transportName, CancellationToken ct)
     {
-        var outcome = await ledgerClient.TrySubmitSingleAsync(
-            Instrument.TotalSupplyByKeyCommand(instrumentKey.ToDaml(), new Instrument.TotalSupply()),
-            new SubmitterInfo(issuer),
-            workflowId: WorkflowId,
-            cancellationToken: ct);
-        var transaction = outcome.OneOrThrow();
-        var totalSupply = transaction.ExerciseResult<decimal>(Instrument.ChoiceTotalSupply.Name);
+        var exercise = await Instrument.TryTotalSupplyByKeyAsync(
+                ledgerClient,
+                instrumentKey.ToDaml(),
+                new Instrument.TotalSupply(),
+                issuer,
+                workflowId: WorkflowId,
+                cancellationToken: ct)
+            .OneOrThrowAsync();
+        var totalSupply = exercise.Result;
         Console.WriteLine(
             $"  supply   TotalSupply by key {instrumentKey} over {transportName} = {AmountFormat.Display(totalSupply)} " +
             $"({AmountFormat.Display(AliceMintAmount)} accepted by bob + {AmountFormat.Display(BobMintAmount)} minted to bob)");
@@ -433,8 +434,7 @@ internal sealed class MiniDemoRunner
         string ownerLabel,
         TextWriter output,
         bool requirePqs,
-        CancellationToken ct,
-        PqsLane.HoldingsFilterQuery? holdingsFilterQuery = null)
+        CancellationToken ct)
     {
         if (pqsClient is null)
             return;
@@ -451,8 +451,7 @@ internal sealed class MiniDemoRunner
             PqsLane.DefaultPollInterval,
             PqsLane.DefaultProgressAfter,
             requirePqs,
-            ct,
-            holdingsFilterQuery));
+            ct));
     }
 
     private static async Task GuardPqsAsync(string step, PqsRequirementStage stage, TextWriter output, bool requirePqs, Func<Task> read)

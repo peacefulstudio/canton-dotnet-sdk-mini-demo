@@ -23,11 +23,11 @@ environment variable; and `DarLocator` finds the built `.dar` (`MINI_DEMO_DAR` i
 | Console section | What it exercises | Key SDK surface |
 |-----------------|-------------------|-----------------|
 | `1. Bootstrap` | Upload the DAR and allocate `issuer` / `alice` / `bob`, grant act-as rights (permission to submit commands as those parties) as a lease revoked when the run completes or fails | `LocalnetFixture.UploadDarAsync`, `AllocatePartyAsync`, `GrantUserRightsLeaseAsync` |
-| `2. Issuance` | Create the `GOLD` instrument over gRPC and the `SILVER` one over REST (the two ways to read a create), the `AssetTransferFactory` with alice and bob as observers, and mint 42 GOLD to alice **by key** | generated `TryCreateAsync`; `Instrument.MintByKeyCommand` submitted with `TrySubmitSingleAsync`; `ExerciseOutcome<T>` pattern match vs `OneOrThrowAsync` |
-| `3. Token Standard V2 two-step transfer` | Alice proposes over gRPC through the `ITransferFactory` interface; the runner reads her locked holding from the ACS and from PQS; the issuer reads its typed `Disclosure`; bob accepts over REST with that holding **disclosed**; both transports observe bob's `Created` event on the offset-bounded update stream; the issuer mints 10 GOLD to bob and checks `TotalSupply` by key is `52` | generated `TryTransferFactory_TransferAsync`; `QueryActiveAsync<IHolding, HoldingView>`; `TryTransferInstruction_AcceptAsync(configure: …WithDisclosedContracts)`; `QueryActiveAsync(includeDisclosure: true)`; `GetLedgerEndAsync`; `SubscribeAsync<Asset>(submitter, fromOffset, toOffset)`; `UpdateStreamObserver.ObserveCreatedAsync`; `Instrument.TotalSupplyByKeyCommand` + `ExerciseResult<decimal>` |
+| `2. Issuance` | Create the `GOLD` instrument over gRPC and the `SILVER` one over REST (the two ways to read a create), the `AssetTransferFactory` with alice and bob as observers, and mint 42 GOLD to alice **by key** | generated `TryCreateAsync`; `Instrument.TryMintByKeyAsync`; `ExerciseOutcome<T>` pattern match vs `OneOrThrowAsync` |
+| `3. Token Standard V2 two-step transfer` | Alice proposes over gRPC through the `ITransferFactory` interface; the runner reads her locked holding from the ACS and from PQS; the issuer reads its typed `Disclosure`; bob accepts over REST with that holding **disclosed**; both transports observe bob's `Created` event on the offset-bounded update stream; the issuer mints 10 GOLD to bob and checks `TotalSupply` by key is `52` | generated `TryTransferFactory_TransferAsync`; `QueryActiveAsync<IHolding, HoldingView>`; `TryTransferInstruction_AcceptAsync(configure: …WithDisclosedContracts)`; `QueryActiveAsync(includeDisclosure: true)`; `GetLedgerEndAsync`; `SubscribeAsync<Asset>(submitter, fromOffset, toOffset)`; `UpdateStreamObserver.ObserveCreatedAsync`; `Instrument.TryTotalSupplyByKeyAsync` + `OneOrThrowAsync` |
 | `4. Cross-transport verification` | Each transport re-reads bob's keyed ACS and `IHolding` views and must see both of his holdings, under the same key and with the same view | `MiniDemoRunner.VerifyEveryTransportSeesEveryAssetAsync`, which throws naming both transports on any divergence (exit `65`) |
 | `5. Failure lane` | Submit one `create` twice under one command id inside a 5-minute deduplication window; the second submission must come back as `DUPLICATE_COMMAND`, read as a typed `DamlError` on gRPC and as a `LedgerOperationException` on REST | `CommandsSubmission.WithDeduplicationPeriod`, `DeduplicationPeriod.Duration`, `TrySubmitAndWaitForTransactionAsync`; `FailureLane.RunAsync` (exit `65` if the ledger accepts the duplicate) |
-| `6. PQS read model` | Poll the PQS read model for bob's accepted holding, then run a filtered/paged SQL query and an `IHolding` interface query against it | `AddPqsClient(options)`, resolved as `IPqsClient`; `PqsLane.RunAsync`; `NpgsqlHoldingsQuery` |
+| `6. PQS read model` | Poll the PQS read model for bob's accepted holding, then run a filtered/paged SQL query and an `IHolding` interface query against it | `AddPqsClient(options)`, resolved as `IPqsClient`; `PqsLane.RunAsync`; `IPqsClient.FetchByIdAsync<IHolding, HoldingView>` |
 
 ## Choosing the transport
 
@@ -93,7 +93,7 @@ and reaching it over HTTP is the registration call:
 `HttpAddress` is the **JSON Ledger API** base URL — not `GrpcAddress`, and not the gRPC port.
 `UserId` is optional: left unset, the participant derives it from the token; the demo passes
 `fixture.ValidatorUserId`, the same ledger user it granted act-as rights to during bootstrap. Both
-transport packages ship on the same `0.8.2` line, pinned centrally (see
+transport packages ship on the same `0.8.3` line, pinned centrally (see
 [Pinned versions](project-layout-and-versions.md#pinned-versions)).
 
 Either call registers one adapter resolvable as the same five service types — `ICantonLedgerClient`,
@@ -150,13 +150,14 @@ internal static async Task<ContractId<DemoAsset>> MintByKeyAsync(
     string transportName,
     CancellationToken ct)
 {
-    var outcome = await ledgerClient.TrySubmitSingleAsync(
-        Instrument.MintByKeyCommand(instrumentKey.ToDaml(), new Instrument.Mint(owner, amount)),
-        new SubmitterInfo(issuer),
+    var outcome = await Instrument.TryMintByKeyAsync(
+        ledgerClient,
+        instrumentKey.ToDaml(),
+        new Instrument.Mint(owner, amount),
+        issuer,
         workflowId: WorkflowId,
         cancellationToken: ct);
-    var transaction = outcome.OneOrThrow();
-    var minted = transaction.Single<DemoAsset>();
+    var minted = outcome.OneOrThrow().Result;
     return minted;
 }
 
@@ -213,13 +214,15 @@ internal static async Task<ContractId<DemoAsset>> AcceptWithDisclosureAsync(
 internal static async Task VerifyTotalSupplyAsync(
     ILedgerWriter ledgerClient, AssetKey instrumentKey, Party issuer, string transportName, CancellationToken ct)
 {
-    var outcome = await ledgerClient.TrySubmitSingleAsync(
-        Instrument.TotalSupplyByKeyCommand(instrumentKey.ToDaml(), new Instrument.TotalSupply()),
-        new SubmitterInfo(issuer),
-        workflowId: WorkflowId,
-        cancellationToken: ct);
-    var transaction = outcome.OneOrThrow();
-    var totalSupply = transaction.ExerciseResult<decimal>(Instrument.ChoiceTotalSupply.Name);
+    var exercise = await Instrument.TryTotalSupplyByKeyAsync(
+            ledgerClient,
+            instrumentKey.ToDaml(),
+            new Instrument.TotalSupply(),
+            issuer,
+            workflowId: WorkflowId,
+            cancellationToken: ct)
+        .OneOrThrowAsync();
+    var totalSupply = exercise.Result;
     if (totalSupply != ExpectedTotalSupply)
         throw new DemoVerificationException(
             $"Total-supply check failed: TotalSupply by key {instrumentKey} returned " +
@@ -314,11 +317,13 @@ For each transport the runner calls the `ObserveCreatedAsync` overload that take
 still propagates as an `OperationCanceledException` (exit `130`); only the demo's own deadline becomes
 a verification failure.
 
-The mint and the total supply go **by key**: `Instrument.MintByKeyCommand((issuer, name), …)` and
-`Instrument.TotalSupplyByKeyCommand((issuer, name), …)` build an `ExerciseByKeyCommand` that
-`TrySubmitSingleAsync` submits. That path is untyped: it returns an
-`ExerciseOutcome<TransactionResult>`, so the mint reads the one `Asset` it created with
-`transaction.Single<DemoAsset>()`, and the total supply reads the choice's `Decimal` with `ExerciseResult<decimal>`.
+The mint and the total supply go **by key**: `Instrument.TryMintByKeyAsync(client, (issuer, name), …)` and
+`Instrument.TryTotalSupplyByKeyAsync(client, (issuer, name), …)` are typed helpers the codegen emits for every
+choice of a keyed template. Each returns an `ExerciseOutcome<ByKeyExercise<Instrument, TResult>>`, and
+`OneOrThrow` hands back the choice's typed result (`ContractId<Asset>` for the mint, `decimal` for the total
+supply) next to the contract the ledger resolved the key to. A total supply that does not fit `decimal` comes back
+as a `LedgerOperationException` in the committed state carrying the update id, so the demo exits `65` rather than
+guessing whether to resubmit.
 
 Every `Try…Async` helper returns an **`ExerciseOutcome<T>`** — a structured result that
 distinguishes success (`One`), a Daml validation error (`DamlError` with error-id / category /
@@ -346,20 +351,17 @@ var diagnosis = outcome switch
 
 ## Querying the active contract set
 
-The keyed ACS query (section 4) uses the typed
-`ledgerClient.SubscribeActiveAsync<Asset>(party, cancellationToken: ct)` stream —
-a snapshot of the active contract set at the current ledger end, filtered to the `Asset` template by
-its generated `TemplateId`. `AssetAcsQuery` switches on the resulting `AcsSnapshotEntry<Asset>`,
-handling every case explicitly. `Created` events are mapped to an `AssetSnapshot`, with the
-contract key decoded through the generated `Asset.Key.KeyDecoder` into an `(issuer, name)` pair; an
-`Asset` that arrives without a key, or with one that doesn't decode, throws. The terminal
-`Checkpoint` — which the SDK emits once at the end of every snapshot, including an empty one —
-returns the accumulated list and ends the stream. A `StreamError` (transport failure), an
-`Unclassified` event (one the SDK couldn't map to `Asset`), and any unrecognised entry type all
-throw rather than being silently dropped, so a codegen/package-id mismatch surfaces immediately
-instead of showing up as a missing contract. A stream that ends with neither terminal marker throws
-as well, since that snapshot is truncated and returning it would be indistinguishable from a
-complete one.
+The keyed ACS query (section 4) is one call to the SDK's keyed snapshot extension,
+`ledgerClient.SnapshotAsync(Asset.Key, new SubmitterInfo(party), cancellationToken: ct)` — a snapshot
+of the active contract set at the current ledger end, filtered to the `Asset` template by its
+generated `TemplateId`. It drains the stream and returns `Contract<Asset, Tuple2<Party, string>>`
+values with the contract key already decoded into an `(issuer, name)` pair, which `AssetAcsQuery`
+maps to an `AssetSnapshot`. The extension throws a `LedgerOperationException` rather than returning a
+short list: on a `StreamError` (transport failure), on an unclassified row (one the SDK couldn't map
+to `Asset`), on a `Created` row that arrives without a key, and on a stream that ends without its
+terminal checkpoint, since that snapshot is truncated and returning it would be indistinguishable from
+a complete one. A codegen/package-id mismatch therefore surfaces immediately instead of showing up as a
+missing contract, and the demo exits `1`, like any other ledger fault.
 
 The `acs` line of section 3 reads holdings a second way, through the Splice token-standard
 `IHolding` interface that `Asset` implements: `HoldingQuery` calls
@@ -373,7 +375,7 @@ row surfaces there as a `LedgerOperationException`, the SDK's own contract for t
 
 `AssetAcsQuery` needs no transport branch for the same reason the submission code doesn't:
 `ILedgerStreamer` is one contract and both packages implement it, yielding the same
-`AcsSnapshotEntry<Asset>` union. Over REST the update stream is paginated underneath — windows of
+snapshot. Over REST the update stream is paginated underneath — windows of
 `StreamWindowLimit` entries (default `200`, matching Canton's `http-list-max-elements-limit`), each
 bounded by `StreamWindowIdleTimeout` (default `250ms`) — and faults arrive in band as terminal stream
 errors, the way gRPC has always reported them. The ACS snapshot pages the same way: it reads
@@ -409,25 +411,26 @@ Postgres rejected the login: any `SqlState` of class `28`, such as `28P01` for a
 them means "PQS is behind", so each hint names the real fix instead of telling you to wait. Once the probe
 contract is found, it runs one `IPqsClient.QueryAsync<Asset>(Filter.Field(Owner, bob), PqsPage(...))`
 and reports how many of bob's holdings PQS has projected, then one
-`NpgsqlHoldingsQuery` (`SELECT … FROM active(<IHolding type id>) WHERE contract_id = ANY(…)` over Npgsql,
-restricted to bob's holding ids) and reports how many of them it projected as `IHolding` views.
+`IPqsClient.FetchByIdAsync<IHolding, HoldingView>` per holding id (bob's two) and reports how many of
+them it projected as `IHolding` views. The client owns the SQL and the "no contract of this type has
+ever been projected" case, which reads as no result instead of an error.
 
 None of this can fail the run by default: `MiniDemoRunner.RunPqsLaneAsync` wraps
 the whole lane in a catch-all (everything except `OperationCanceledException`, so Ctrl+C still exits
 130) that reports the failure and moves on — so a PQS error `PqsAvailability` doesn't recognize can't
 reach `DemoExitCode` unless `--require-pqs` is set. With that flag, an unavailable/timeout/short
 outcome throws `PqsRequirementNotMetException` — a partial projection first keeps polling
-`QueryAsync<Asset>` / `NpgsqlHoldingsQuery` until it is complete or the same 120s budget
+`QueryAsync<Asset>` / `FetchByIdAsync<IHolding, HoldingView>` until it is complete or the same 120s budget
 runs out — and `DemoExitCode.ForRunAsync` maps that exception to exit `69`. See
 [Troubleshooting](troubleshooting.md) for what each hint means.
 
 ## Tests
 
-The LocalNet-free logic is covered by **xUnit v3 unit tests** in `tests/MiniDemo.Tests/`, in the same folders as the code they cover (shared fakes such as `RecordingLedgerWriter` sit in `Support/`):
+The LocalNet-free logic is covered by **xUnit v3 unit tests** in `tests/MiniDemo.Tests/`, in the same folders as the code they cover (shared test helpers sit in `Support/`):
 
-- `FailureLaneTests` pins the duplicate-command section: the rejection is observed in both result styles, an accepted or differently rejected resubmission exits `65`, and infrastructure faults keep their usual exit codes. `CreateInstrumentStyleTests` pins the two ways to read a create.
-- `AssetAcsQueryTests` drives `AssetAcsQuery` through a fake ledger client: created events map to snapshots with their decoded key and accumulate in order, a terminal checkpoint ends the snapshot, and stream-error, unclassified, marker-less, keyless and undecodable-key streams throw.
-- `TwoStepTransferTests` drives the issuance and the transfer through a recording ledger writer:
+- `FailureLaneTests` pins the duplicate-command section through a `FakeLedgerClient` staged with one outcome per submission: the rejection is observed in both result styles, an accepted or differently rejected resubmission exits `65`, and infrastructure faults keep their usual exit codes. `CreateInstrumentStyleTests` pins the two ways to read a create.
+- `AssetAcsQueryTests` drives `AssetAcsQuery` through a fake ledger client: created events map to snapshots with their decoded key and accumulate in order, a terminal checkpoint ends the snapshot, and stream-error, unclassified, marker-less and keyless streams throw a `LedgerOperationException`.
+- `TwoStepTransferTests` drives the issuance and the transfer through `FakeLedgerClient` and reads back the submissions it recorded:
   - the instrument and factory creates act as the issuer alone and list alice and bob as factory users;
   - the mint and `TotalSupply` go by the instrument key as the issuer;
   - the proposal acts as alice and must return a pending instruction;
@@ -442,7 +445,7 @@ The LocalNet-free logic is covered by **xUnit v3 unit tests** in `tests/MiniDemo
 - `DemoArgumentsTests` covers the command line: no argument or `--require-pqs` passes, and any other argument, such as `--require-pq` or `--require-pqs=true`, is named with the usage (exit `78`).
 - `LocalnetPreflightTests` covers the startup banner and the socket-error "unreachable" classifier; `ExceptionChainTests` pins the shared exception-chain walk (linear chains, `AggregateException` branches, de-duplication of a shared reference).
 - `PqsConnectionStringTests` covers the PQS connection-string env var and its default.
-- `PqsAvailabilityTests` and `PqsLaneTests` drive the PQS lane through `FakePqsClient` and a hand-rolled `IPqsClient` stub, all on millisecond-scale timeouts: the found, timeout and unavailable outcomes of the bounded wait (PQS not running, Postgres unreachable, or the login rejected, each built from the exception shapes Npgsql throws), the projected-count report (assets and `IHolding` views listed by amount descending, ties by contract id) and the "still catching up" line. With `--require-pqs` they cover throwing on an unavailable, timed-out or still-incomplete-at-budget outcome, polling through a partial projection until it completes within the budget, and leaving a full first-pass projection unaffected.
+- `PqsAvailabilityTests` and `PqsLaneTests` drive the PQS lane through `FakePqsClient` and a hand-rolled `IPqsClient` stub (which stages the `IHolding` views `FetchByIdAsync` returns), all on millisecond-scale timeouts: the found, timeout and unavailable outcomes of the bounded wait (PQS not running, Postgres unreachable, or the login rejected, each built from the exception shapes Npgsql throws), the projected-count report (assets and `IHolding` views listed by amount descending, ties by contract id) and the "still catching up" line. With `--require-pqs` they cover throwing on an unavailable, timed-out or still-incomplete-at-budget outcome, polling through a partial projection until it completes within the budget, and leaving a full first-pass projection unaffected.
 
 `FakePqsClient.WithQueryResults` returns its staged list unconditionally rather than applying the `PqsFilter`, so those tests stage the set a real filtered query would return rather than exercising the filtering itself.
 
