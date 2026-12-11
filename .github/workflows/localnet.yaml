@@ -48,8 +48,8 @@ jobs:
       - name: Build the demo, DAR and bindings included
         run: dotnet build src/MiniDemo/MiniDemo.csproj
 
-      - name: Boot a fresh LocalNet with PQS on a-validator-1 (canton-localnet v0.10.3-1)
-        uses: peacefulstudio/canton-localnet@dda1ca7741029e5563330750f9137db133afc775 # v0.10.3-1
+      - name: Boot a fresh LocalNet with PQS on a-validator-1 (canton-localnet v0.10.6-1)
+        uses: peacefulstudio/canton-localnet@c6bd4fa0cbb7cdeb40c57a967ea6217c3f46d5c5 # v0.10.6-1
         with:
           validators: a
           pqs: 'true'
@@ -79,9 +79,10 @@ jobs:
           case "${exit_code}" in
             0) meaning='demo completed on every transport and PQS projected everything' ;;
             1) meaning='LocalNet unreachable or a ledger operation failed' ;;
-            65) meaning='cross-transport verification failed' ;;
+            65) meaning='verification failed, or a command committed with a result the demo could not read' ;;
             69) meaning='PQS fell short of full projection (--require-pqs)' ;;
             75) meaning='LocalNet unresponsive' ;;
+            78) meaning='configuration invalid (no built .dar, unknown profile or a bad PQS port)' ;;
             130) meaning='interrupted' ;;
             *) meaning='unexpected exit code' ;;
           esac
@@ -123,4 +124,4 @@ jobs:
 
       - name: Tear down LocalNet, volumes included
         if: always()
-        uses: peacefulstudio/canton-localnet/teardown@dda1ca7741029e5563330750f9137db133afc775 # v0.10.3-1
+        uses: peacefulstudio/canton-localnet/teardown@c6bd4fa0cbb7cdeb40c57a967ea6217c3f46d5c5 # v0.10.6-1
