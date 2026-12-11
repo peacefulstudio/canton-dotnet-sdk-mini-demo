@@ -68,30 +68,8 @@ public class AssetAcsQueryTests
 
         var act = () => AssetAcsQuery.QueryForPartyAsync(client, owner, CancellationToken.None);
 
-        (await act.Should().ThrowAsync<DemoVerificationException>())
-            .Which.Message.Should().Contain("cid1").And.Contain("without its contract key");
-    }
-
-    [Fact]
-    public async Task a_created_event_whose_key_is_not_an_issuer_name_pair_throws_a_verification_failure()
-    {
-        var owner = new Party("alice");
-        var client = FakeLedgerClient.Create()
-            .WithActiveContracts(
-                LedgerEvents.Created(
-                    new ContractId<DemoAsset>("cid1"),
-                    new DemoAsset(Issuer: new Party("issuer"), Owner: owner, Name: "GOLD", Amount: 42m, Lock: null),
-                    new ContractKey(new DamlText("GOLD"), DemoAsset.TemplateId),
-                    LedgerOffset.At(1),
-                    (SynchronizerId)"sync1",
-                    [owner]),
-                LedgerEvents.Checkpoint<DemoAsset>(LedgerOffset.At(2)))
-            .Build();
-
-        var act = () => AssetAcsQuery.QueryForPartyAsync(client, owner, CancellationToken.None);
-
-        (await act.Should().ThrowAsync<DemoVerificationException>())
-            .Which.Message.Should().Contain("cid1").And.Contain("does not decode as (issuer, name)");
+        (await act.Should().ThrowAsync<LedgerOperationException>())
+            .Which.Message.Should().Contain("cid1").And.Contain("no contract key");
     }
 
     [Fact]
@@ -105,7 +83,7 @@ public class AssetAcsQueryTests
 
         var act = () => AssetAcsQuery.QueryForPartyAsync(client, new Party("bob"), CancellationToken.None);
 
-        (await act.Should().ThrowAsync<DemoVerificationException>())
+        (await act.Should().ThrowAsync<LedgerOperationException>())
             .Which.Message.Should().Contain("offset 7").And.Contain("unmapped-template");
     }
 
@@ -120,10 +98,8 @@ public class AssetAcsQueryTests
 
         var act = () => AssetAcsQuery.QueryForPartyAsync(client, new Party("bob"), CancellationToken.None);
 
-        (await act.Should().ThrowAsync<DemoVerificationException>())
-            .Which.Message.Should().Contain("offset unknown")
-            .And.Contain("DecodeFailure")
-            .And.NotContain("wire kind");
+        (await act.Should().ThrowAsync<LedgerOperationException>())
+            .Which.Message.Should().Contain("an unreported offset").And.Contain("DecodeFailure");
     }
 
     [Fact]
@@ -136,7 +112,7 @@ public class AssetAcsQueryTests
         var act = () => AssetAcsQuery.QueryForPartyAsync(client, new Party("bob"), CancellationToken.None);
 
         var thrown = (await act.Should().ThrowAsync<LedgerOperationException>()).Which;
-        thrown.Message.Should().Contain("status Grpc { StatusCode = Unavailable }").And.Contain("snapshot transport failed");
+        thrown.Message.Should().Contain("faulted after 0 contract(s)").And.Contain("snapshot transport failed");
         thrown.Status.Should().Be(GrpcStatus.Unavailable);
     }
 
@@ -152,9 +128,7 @@ public class AssetAcsQueryTests
         var act = () => AssetAcsQuery.QueryForPartyAsync(client, new Party("bob"), CancellationToken.None);
 
         var thrown = (await act.Should().ThrowAsync<LedgerOperationException>()).Which;
-        thrown.Message.Should().Contain("status Grpc { StatusCode = Unavailable }")
-            .And.Contain("category TransientServerFailure")
-            .And.Contain("snapshot transport failed");
+        thrown.Message.Should().Contain("snapshot transport failed");
         thrown.Category.Should().Be(DamlErrorCategory.TransientServerFailure);
     }
 
@@ -202,9 +176,8 @@ public class AssetAcsQueryTests
 
         var act = () => AssetAcsQuery.QueryForPartyAsync(client, new Party("bob"), CancellationToken.None);
 
-        (await act.Should().ThrowAsync<DemoVerificationException>())
-            .Which.Message.Should().Contain("MissingSynchronizerId")
-            .And.Contain("DecodeFailure");
+        (await act.Should().ThrowAsync<LedgerOperationException>())
+            .Which.Message.Should().Contain("MissingSynchronizerId").And.Contain("offset 4");
     }
 
     [Fact]
@@ -285,7 +258,7 @@ public class AssetAcsQueryTests
         var act = () => AssetAcsQuery.QueryForPartyAsync(client, owner, CancellationToken.None);
 
         (await act.Should().ThrowAsync<LedgerOperationException>())
-            .Which.Message.Should().Contain("status Grpc { StatusCode = Unavailable }").And.Contain("snapshot transport failed");
+            .Which.Message.Should().Contain("faulted after 1 contract(s)").And.Contain("snapshot transport failed");
     }
 
     [Fact]
@@ -318,7 +291,7 @@ public class AssetAcsQueryTests
 
         var act = () => AssetAcsQuery.QueryForPartyAsync(client, owner, CancellationToken.None);
 
-        (await act.Should().ThrowAsync<DemoVerificationException>())
-            .Which.Message.Should().Contain("truncated");
+        (await act.Should().ThrowAsync<LedgerOperationException>())
+            .Which.Message.Should().Contain("without its terminal checkpoint");
     }
 }

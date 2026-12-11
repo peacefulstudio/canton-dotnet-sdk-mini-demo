@@ -390,15 +390,15 @@ public class MiniDemoRunnerTests
         {
             FetchByIdBehavior = _ => Task.FromResult<Contract<DemoAsset>?>(found),
             QueryBehavior = _ => Task.FromResult<IReadOnlyList<Contract<DemoAsset>>>(new[] { found }),
+            HoldingFetchBehavior = _ =>
+                throw new PostgresException("password authentication failed", "FATAL", "FATAL", "28P01"),
         };
-        PqsLane.HoldingsFilterQuery holdingsFilterQuery = (_, _, _) =>
-            throw new PostgresException("password authentication failed", "FATAL", "FATAL", "28P01");
         var writtenAssets = new[] { Written(Transport("gRPC", "http://localhost:11901"), "asset-2") };
         var writer = new StringWriter();
 
         var act = () => MiniDemoRunner.RunPqsLaneAsync(
             5, stub, PqsConnectionString.DefaultConnectionString, writtenAssets, Parties.Alice, "alice", writer,
-            requirePqs: false, CancellationToken.None, holdingsFilterQuery);
+            requirePqs: false, CancellationToken.None);
 
         await act.Should().NotThrowAsync();
         var report = writer.ToString();

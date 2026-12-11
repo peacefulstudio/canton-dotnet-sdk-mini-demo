@@ -116,7 +116,7 @@ From that one Daml module, the package's emitter (Standalone by default, `dpm co
 - **`Instrument.Key`** / **`Asset.Key`** — a `KeyDescriptor<…, Tuple2<Party, string>>` carrying the
   key's encoder and decoder, and the by-key command builders `Instrument.MintByKeyCommand(key, arg)` /
   `Instrument.TotalSupplyByKeyCommand(key, arg)` / `ArchiveByKeyCommand(key)`, which return an
-  `ExerciseByKeyCommand` to submit with `TrySubmitSingleAsync`.
+  `ExerciseByKeyCommand` to submit with `TrySubmitSingleAsync` when you want to batch it or submit it yourself.
 - **`AssetTransferFactory(Party Issuer, IReadOnlyList<Party> Users)`** and
   **`AssetTransferInstruction(Party Issuer, Transfer Transfer, ContractId<Asset> LockedHoldingCid)`**,
   plus the interface instances: `IImplements<IHolding>` on `Asset`, `IImplements<ITransferFactory>`
@@ -129,13 +129,32 @@ From that one Daml module, the package's emitter (Standalone by default, `dpm co
   - `TryCreateAsync(this ILedgerWriter, Instrument payload, …)` and the same for every template — the
     acting party is derived from the payload's signatory field, so there is no `SubmitterInfo` to pass.
   - `TryMintAsync` / `TryTotalSupplyAsync` on a `ContractId<Instrument>` — the same choices by contract
-    id, returning a typed result (`ContractId<Asset>`, `decimal`). There is no by-key `Try…Async`, which is why
-    the demo submits the `…ByKeyCommand` builders through `TrySubmitSingleAsync`.
+    id, returning a typed result (`ContractId<Asset>`, `decimal`).
+  - `Instrument.TryMintByKeyAsync(client, key, arg, issuer)` / `Instrument.TryTotalSupplyByKeyAsync(client, key, arg, issuer)` —
+    the same choices by contract key. They are static on the template, take the key instead of a contract id,
+    and return an `ExerciseOutcome<ByKeyExercise<Instrument, TResult>>`: `OneOrThrow()` gives the typed result in
+    `.Result` and the contract the ledger resolved the key to in `.ResolvedContractId`. The demo's mint and
+    total-supply checks use these.
   - `MintCommand(…)` / `TotalSupplyCommand(…)` / `ArchiveCommand(…)` — the same calls as bare
     `ExerciseCommand` builders, for batching several choices into one submission. The `Try…Async`
     helpers take a `configure` callback for what they don't expose, such as disclosed contracts.
 - **Template ids for PQS** — no separate generated file: `TemplateExtensions.GetTemplateId<Asset>()`
   from `Daml.Runtime` returns the `{packageName}:Module:Entity` string PQS queries expect.
+
+The total-supply check calls the by-key helper and unwraps the outcome:
+
+<!-- excerpt: src/MiniDemo/MiniDemoRunner.cs -->
+```csharp
+var exercise = await Instrument.TryTotalSupplyByKeyAsync(
+        ledgerClient,
+        instrumentKey.ToDaml(),
+        new Instrument.TotalSupply(),
+        issuer,
+        workflowId: WorkflowId,
+        cancellationToken: ct)
+    .OneOrThrowAsync();
+var totalSupply = exercise.Result;
+```
 
 The Daml `Party`, `ContractId<T>`, `Decimal`, `Text`, and the record/choice machinery all come from
 the **`Daml.Runtime`** package — the "codegen runtime library" the generated code depends on.

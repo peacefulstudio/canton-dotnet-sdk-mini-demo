@@ -15,6 +15,8 @@ internal sealed class StubPqsClient : IPqsClient
 
     public Func<CancellationToken, Task<IReadOnlyList<Contract<DemoAsset>>>>? QueryBehavior { get; set; }
 
+    public Func<ContractId<IHolding>, Task<InterfaceContract<IHolding, HoldingView>?>>? HoldingFetchBehavior { get; set; }
+
     public Task<IReadOnlyList<Contract<T>>> QueryAsync<T>(CancellationToken cancellationToken)
         where T : ITemplate, IDamlRecord<T> => throw new NotSupportedException();
 
@@ -57,7 +59,16 @@ internal sealed class StubPqsClient : IPqsClient
     public Task<InterfaceContract<TInterface, TView>?> FetchByIdAsync<TInterface, TView>(
         ContractId<TInterface> contractId, CancellationToken cancellationToken)
         where TInterface : IDamlInterface, IHasView<TView>
-        where TView : IDamlRecord<TView> => throw new NotSupportedException();
+        where TView : IDamlRecord<TView>
+    {
+        if (typeof(TInterface) != typeof(IHolding))
+            throw new NotSupportedException();
+        var holdingId = (ContractId<IHolding>)(object)contractId;
+        var holding = HoldingFetchBehavior is { } behavior
+            ? behavior(holdingId)
+            : Task.FromResult<InterfaceContract<IHolding, HoldingView>?>(null);
+        return (Task<InterfaceContract<TInterface, TView>?>)(object)holding;
+    }
 
     public Task<bool> ExistsAsync<T>(ContractId<T> contractId, CancellationToken cancellationToken)
         where T : ITemplate => throw new NotSupportedException();

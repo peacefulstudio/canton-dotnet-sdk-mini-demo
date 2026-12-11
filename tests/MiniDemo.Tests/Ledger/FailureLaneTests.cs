@@ -25,15 +25,15 @@ public class FailureLaneTests
     [MemberData(nameof(BothStyles))]
     public async Task RejectDuplicateCommandAsync_reports_the_duplicate_rejection_as_expected(ResultStyle style)
     {
-        var writer = new SequencedSubmissionWriter(Committed(), Duplicate());
+        var client = Ledger(Committed(), Duplicate());
         var output = new StringWriter();
 
-        var act = () => FailureLane.RejectDuplicateCommandAsync(writer, "gRPC", style, Parties, output, CancellationToken.None);
+        var act = () => FailureLane.RejectDuplicateCommandAsync(client, "gRPC", style, Parties, output, CancellationToken.None);
 
         await act.Should().NotThrowAsync();
         output.ToString().Should().Contain(
             "gRPC rejected as expected: DUPLICATE_COMMAND (category InvalidGivenCurrentSystemStateResourceExists)");
-        writer.Submissions.Should().HaveCount(2);
+        client.CommandSubmissions().Should().HaveCount(2);
     }
 
     [Theory]
@@ -41,12 +41,12 @@ public class FailureLaneTests
     public async Task RejectDuplicateCommandAsync_submits_one_create_twice_under_one_command_id_with_a_five_minute_window(
         ResultStyle style)
     {
-        var writer = new SequencedSubmissionWriter(Committed(), Duplicate());
+        var client = Ledger(Committed(), Duplicate());
 
         await FailureLane.RejectDuplicateCommandAsync(
-            writer, "REST", style, Parties, new StringWriter(), CancellationToken.None);
+            client, "REST", style, Parties, new StringWriter(), CancellationToken.None);
 
-        var (first, second) = (writer.Submissions[0], writer.Submissions[1]);
+        var (first, second) = (client.CommandSubmissions()[0], client.CommandSubmissions()[1]);
         second.Should().Be(first);
         first.CommandId!.Value.Value.Should().StartWith("mini-demo-dedup-REST-");
         first.DeduplicationPeriod.Should().Be(new DeduplicationPeriod.Duration(TimeSpan.FromMinutes(5)));
@@ -58,30 +58,30 @@ public class FailureLaneTests
     [Fact]
     public async Task RejectDuplicateCommandAsync_creates_an_asset_that_alice_does_not_own_and_the_issuer_signs()
     {
-        var writer = new SequencedSubmissionWriter(Committed(), Duplicate());
+        var client = Ledger(Committed(), Duplicate());
 
         await FailureLane.RejectDuplicateCommandAsync(
-            writer, "gRPC", ResultStyle.OutcomePatternMatch, Parties, new StringWriter(), CancellationToken.None);
+            client, "gRPC", ResultStyle.OutcomePatternMatch, Parties, new StringWriter(), CancellationToken.None);
 
-        var create = (CreateCommand)writer.Submissions[0].Commands[0];
+        var create = (CreateCommand)client.CommandSubmissions()[0].Commands[0];
         var payload = DemoAsset.FromRecord(create.CreateArguments);
         payload.Issuer.Value.Should().Be("issuer");
         payload.Owner.Value.Should().Be("issuer");
-        writer.Submitters[0].ActAs.Should().Equal(Parties.Issuer);
+        client.CommandSubmissions()[0].ActAs.Should().Equal(Parties.Issuer);
     }
 
     [Fact]
     public async Task RejectDuplicateCommandAsync_mints_a_fresh_command_id_and_asset_name_on_every_run()
     {
-        var first = new SequencedSubmissionWriter(Committed(), Duplicate());
-        var second = new SequencedSubmissionWriter(Committed(), Duplicate());
+        var first = Ledger(Committed(), Duplicate());
+        var second = Ledger(Committed(), Duplicate());
 
         await FailureLane.RejectDuplicateCommandAsync(
             first, "gRPC", ResultStyle.OutcomePatternMatch, Parties, new StringWriter(), CancellationToken.None);
         await FailureLane.RejectDuplicateCommandAsync(
             second, "gRPC", ResultStyle.OutcomePatternMatch, Parties, new StringWriter(), CancellationToken.None);
 
-        first.Submissions[0].CommandId.Should().NotBe(second.Submissions[0].CommandId);
+        first.CommandSubmissions()[0].CommandId.Should().NotBe(second.CommandSubmissions()[0].CommandId);
         NameOf(first).Should().NotBe(NameOf(second));
     }
 
@@ -89,10 +89,10 @@ public class FailureLaneTests
     [MemberData(nameof(BothStyles))]
     public async Task RejectDuplicateCommandAsync_fails_verification_when_the_ledger_accepts_the_duplicate(ResultStyle style)
     {
-        var writer = new SequencedSubmissionWriter(Committed(), Committed());
+        var client = Ledger(Committed(), Committed());
 
         var act = () => FailureLane.RejectDuplicateCommandAsync(
-            writer, "gRPC", style, Parties, new StringWriter(), CancellationToken.None);
+            client, "gRPC", style, Parties, new StringWriter(), CancellationToken.None);
 
         (await act.Should().ThrowAsync<DemoVerificationException>())
             .Which.Message.Should().Contain("accepted a second submission").And.Contain("DUPLICATE_COMMAND");
@@ -107,10 +107,10 @@ public class FailureLaneTests
             "INVALID_ARGUMENT",
             "bad argument",
             new Dictionary<string, string>());
-        var writer = new SequencedSubmissionWriter(Committed(), otherRejection);
+        var client = Ledger(Committed(), otherRejection);
 
         var act = () => FailureLane.RejectDuplicateCommandAsync(
-            writer, "gRPC", style, Parties, new StringWriter(), CancellationToken.None);
+            client, "gRPC", style, Parties, new StringWriter(), CancellationToken.None);
 
         (await act.Should().ThrowAsync<DemoVerificationException>())
             .Which.Message.Should().Contain("INVALID_ARGUMENT").And.Contain("expected DUPLICATE_COMMAND");
@@ -121,15 +121,15 @@ public class FailureLaneTests
     public async Task RejectDuplicateCommandAsync_lets_an_infra_fault_on_the_first_submission_escape_unclassified(
         ResultStyle style)
     {
-        var writer = new SequencedSubmissionWriter(LedgerOutcomes.InfraError<TransactionResult>(
+        var client = Ledger(LedgerOutcomes.InfraError<TransactionResult>(
             GrpcStatus.Unavailable, "connection refused"));
 
         var act = () => FailureLane.RejectDuplicateCommandAsync(
-            writer, "gRPC", style, Parties, new StringWriter(), CancellationToken.None);
+            client, "gRPC", style, Parties, new StringWriter(), CancellationToken.None);
 
         (await act.Should().ThrowAsync<LedgerOperationException>())
             .Which.Status.Should().Be(GrpcStatus.Unavailable);
-        writer.Submissions.Should().ContainSingle();
+        client.CommandSubmissions().Should().ContainSingle();
     }
 
     [Theory]
@@ -137,12 +137,12 @@ public class FailureLaneTests
     public async Task RejectDuplicateCommandAsync_lets_an_infra_fault_on_the_second_submission_escape_unclassified(
         ResultStyle style)
     {
-        var writer = new SequencedSubmissionWriter(
+        var client = Ledger(
             Committed(),
             LedgerOutcomes.InfraError<TransactionResult>(GrpcStatus.Unavailable, "connection reset"));
 
         var act = () => FailureLane.RejectDuplicateCommandAsync(
-            writer, "gRPC", style, Parties, new StringWriter(), CancellationToken.None);
+            client, "gRPC", style, Parties, new StringWriter(), CancellationToken.None);
 
         (await act.Should().ThrowAsync<LedgerOperationException>())
             .Which.Status.Should().Be(GrpcStatus.Unavailable);
@@ -152,13 +152,13 @@ public class FailureLaneTests
     [MemberData(nameof(BothStyles))]
     public async Task RejectDuplicateCommandAsync_does_not_resubmit_when_the_first_submission_is_rejected(ResultStyle style)
     {
-        var writer = new SequencedSubmissionWriter(Duplicate());
+        var client = Ledger(Duplicate());
 
         var act = () => FailureLane.RejectDuplicateCommandAsync(
-            writer, "gRPC", style, Parties, new StringWriter(), CancellationToken.None);
+            client, "gRPC", style, Parties, new StringWriter(), CancellationToken.None);
 
         await act.Should().ThrowAsync<Exception>();
-        writer.Submissions.Should().ContainSingle();
+        client.CommandSubmissions().Should().ContainSingle();
     }
 
     [Fact]
@@ -257,8 +257,11 @@ public class FailureLaneTests
             .ResultStyle.Should().Be(ResultStyle.OutcomePatternMatch);
     }
 
-    private static string NameOf(SequencedSubmissionWriter writer) =>
-        DemoAsset.FromRecord(((CreateCommand)writer.Submissions[0].Commands[0]).CreateArguments).Name;
+    private static string NameOf(FakeLedgerClient client) =>
+        DemoAsset.FromRecord(((CreateCommand)client.CommandSubmissions()[0].Commands[0]).CreateArguments).Name;
+
+    private static FakeLedgerClient Ledger(params ExerciseOutcome<TransactionResult>[] outcomes) =>
+        FakeLedgerClient.Create().WithSubmissionOutcome(outcomes).Build();
 
     private static Canton.Ledger.Abstractions.ICantonLedgerClient AcceptingClient() =>
         FakeLedgerClient.Create().WithSubmissionOutcome(Committed()).Build();
@@ -272,50 +275,4 @@ public class FailureLaneTests
             "DUPLICATE_COMMAND",
             "Command submission already exists.",
             new Dictionary<string, string>());
-
-    private sealed class SequencedSubmissionWriter(params ExerciseOutcome<TransactionResult>[] outcomes) : ILedgerWriter
-    {
-        private readonly Queue<ExerciseOutcome<TransactionResult>> _outcomes = new(outcomes);
-
-        public List<CommandsSubmission> Submissions { get; } = [];
-
-        public List<SubmitterInfo> Submitters { get; } = [];
-
-        public Task<ExerciseOutcome<TransactionResult>> TrySubmitAndWaitForTransactionAsync(
-            CommandsSubmission submission,
-            SubmitterInfo submitter,
-            TimeSpan? timeout = null,
-            CancellationToken cancellationToken = default)
-        {
-            Submissions.Add(submission);
-            Submitters.Add(submitter);
-            return Task.FromResult(_outcomes.Dequeue());
-        }
-
-        public Task<ExerciseOutcome<ContractId<TTemplate>>> TryCreateAsync<TTemplate>(
-            TTemplate payload,
-            SubmitterInfo submitter,
-            string? workflowId = null,
-            CommandId? commandId = null,
-            TimeSpan? timeout = null,
-            CancellationToken cancellationToken = default)
-            where TTemplate : ITemplate =>
-            throw new NotSupportedException();
-
-        public Task<ExerciseOutcome<TResult>> TryExerciseAsync<TResult>(
-            ExerciseCommand command,
-            SubmitterInfo submitter,
-            string? workflowId = null,
-            CommandId? commandId = null,
-            TimeSpan? timeout = null,
-            CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        public Task<SubmitAndWaitResult> SubmitAndWaitAsync(
-            CommandsSubmission submission,
-            SubmitterInfo submitter,
-            TimeSpan? timeout = null,
-            CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-    }
 }

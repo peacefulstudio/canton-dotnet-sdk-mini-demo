@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using AwesomeAssertions;
 using Canton.Ledger.Abstractions;
 using Canton.Ledger.Testing;
+using Daml.Ledger.Abstractions;
 using Daml.Runtime;
 using Daml.Runtime.Commands;
 using Daml.Runtime.Contracts;
@@ -52,51 +53,54 @@ public class TwoStepTransferTests
     [Fact]
     public async Task CreateInstrumentAsync_submits_the_instrument_acting_as_the_issuer_alone()
     {
-        var writer = new RecordingLedgerWriter(FakeLedgerClient.Create()
+        var client = FakeLedgerClient.Create()
             .WithCreateResult(LedgerOutcomes.One(new ContractId<Instrument>("instrument-1")))
-            .Build());
+            .Build();
 
         await MiniDemoRunner.CreateInstrumentAsync(
-            writer, new Instrument(Parties.Issuer, "GOLD"), "gRPC", ResultStyle.OutcomePatternMatch, CancellationToken.None);
+            client, new Instrument(Parties.Issuer, "GOLD"), "gRPC", ResultStyle.OutcomePatternMatch, CancellationToken.None);
 
-        var create = writer.Creates.Should().ContainSingle().Subject;
-        create.Payload.Should().Be(new Instrument(new Party("issuer"), "GOLD"));
-        create.Submitter.ActAs.Should().Equal(new Party("issuer"));
-        create.Submitter.ReadAs.Should().BeEmpty();
+        var submission = client.CommandSubmissions().Should().ContainSingle().Subject;
+        var create = submission.Commands.Should().ContainSingle().Subject.Should().BeOfType<CreateCommand>().Subject;
+        create.TemplateId.Should().Be(Instrument.TemplateId);
+        Instrument.FromRecord(create.CreateArguments).Should().Be(new Instrument(new Party("issuer"), "GOLD"));
+        submission.ActAs.Should().Equal(new Party("issuer"));
+        submission.ReadAs.Should().BeNullOrEmpty();
     }
 
     [Fact]
     public async Task CreateTransferFactoryAsync_lists_alice_and_bob_as_users_and_returns_the_factory_as_a_TransferFactory()
     {
-        var writer = new RecordingLedgerWriter(FakeLedgerClient.Create()
+        var client = FakeLedgerClient.Create()
             .WithCreateResult(LedgerOutcomes.One(new ContractId<AssetTransferFactory>("factory-1")))
-            .Build());
+            .Build();
 
-        var factoryCid = await MiniDemoRunner.CreateTransferFactoryAsync(writer, Parties, "gRPC", CancellationToken.None);
+        var factoryCid = await MiniDemoRunner.CreateTransferFactoryAsync(client, Parties, "gRPC", CancellationToken.None);
 
         factoryCid.Value.Should().Be("factory-1");
-        var create = writer.Creates.Should().ContainSingle().Subject;
-        var factory = create.Payload.Should().BeOfType<AssetTransferFactory>().Subject;
+        var submission = client.CommandSubmissions().Should().ContainSingle().Subject;
+        var create = submission.Commands.Should().ContainSingle().Subject.Should().BeOfType<CreateCommand>().Subject;
+        var factory = AssetTransferFactory.FromRecord(create.CreateArguments);
         factory.Issuer.Should().Be(new Party("issuer"));
         factory.Users.Should().Equal(new Party("alice"), new Party("bob"));
-        create.Submitter.ActAs.Should().Equal(new Party("issuer"));
+        submission.ActAs.Should().Equal(new Party("issuer"));
     }
 
     [Fact]
     public async Task MintByKeyAsync_exercises_Mint_by_the_instrument_key_acting_as_the_issuer()
     {
-        var writer = new RecordingLedgerWriter(FakeLedgerClient.Create()
-            .WithSubmissionOutcome(LedgerOutcomes.One(Transaction(created: [CreatedAsset("asset-bob")])))
-            .Build());
+        var client = FakeLedgerClient.Create()
+            .WithSubmissionOutcome(LedgerOutcomes.One(Transaction(exercised: [MintExercised("asset-bob")])))
+            .Build();
 
         var mintedCid = await MiniDemoRunner.MintByKeyAsync(
-            writer, Gold, Parties.Issuer, Parties.Bob, "bob", 10m, "gRPC", CancellationToken.None);
+            client, Gold, Parties.Issuer, Parties.Bob, "bob", 10m, "gRPC", CancellationToken.None);
 
         mintedCid.Value.Should().Be("asset-bob");
-        var submission = writer.Submissions.Should().ContainSingle().Subject;
-        submission.Submitter.ActAs.Should().Equal(new Party("issuer"));
-        submission.Submission.WorkflowId.Should().Be(new WorkflowId("mini-demo"));
-        var command = submission.Submission.Commands.Should().ContainSingle()
+        var submission = client.CommandSubmissions().Should().ContainSingle().Subject;
+        submission.ActAs.Should().Equal(new Party("issuer"));
+        submission.WorkflowId.Should().Be(new WorkflowId("mini-demo"));
+        var command = submission.Commands.Should().ContainSingle()
             .Subject.Should().BeOfType<ExerciseByKeyCommand>().Subject;
         command.TemplateId.Should().Be(Instrument.TemplateId);
         command.Choice.Should().Be(new ChoiceName("Mint"));
@@ -108,7 +112,7 @@ public class TwoStepTransferTests
     }
 
     [Fact]
-    public async Task MintByKeyAsync_throws_when_the_mint_creates_no_asset()
+    public async Task MintByKeyAsync_throws_when_the_transaction_carries_no_Mint_exercise()
     {
         var client = FakeLedgerClient.Create()
             .WithSubmissionOutcome(LedgerOutcomes.One(Transaction()))
@@ -118,7 +122,7 @@ public class TwoStepTransferTests
             client, Gold, Parties.Issuer, Parties.Alice, "alice", 42m, "gRPC", CancellationToken.None);
 
         (await act.Should().ThrowAsync<InvalidOperationException>())
-            .Which.Message.Should().Contain("no contracts of type Asset");
+            .Which.Message.Should().Contain("no single root exercise of 'Mint'");
     }
 
     [Fact]
@@ -140,17 +144,17 @@ public class TwoStepTransferTests
     [Fact]
     public async Task ProposeAsync_exercises_TransferFactory_Transfer_as_alice_and_returns_the_pending_instruction()
     {
-        var writer = new RecordingLedgerWriter(FakeLedgerClient.Create()
+        var client = FakeLedgerClient.Create()
             .WithSubmissionOutcome(LedgerOutcomes.One(Transaction(exercised: [TransferExercised(PendingResult("instruction-1"))])))
-            .Build());
+            .Build();
 
         var instructionCid = await MiniDemoRunner.ProposeAsync(
-            writer, new ContractId<ITransferFactory>("factory-1"), Proposal(), "gRPC", CancellationToken.None);
+            client, new ContractId<ITransferFactory>("factory-1"), Proposal(), "gRPC", CancellationToken.None);
 
         instructionCid.Value.Should().Be("instruction-1");
-        var submission = writer.Submissions.Should().ContainSingle().Subject;
-        submission.Submitter.ActAs.Should().Equal(new Party("alice"));
-        var command = submission.Submission.Commands.Should().ContainSingle()
+        var submission = client.CommandSubmissions().Should().ContainSingle().Subject;
+        submission.ActAs.Should().Equal(new Party("alice"));
+        var command = submission.Commands.Should().ContainSingle()
             .Subject.Should().BeOfType<ExerciseCommand>().Subject;
         command.ContractId.Value.Should().Be("factory-1");
         command.Choice.Should().Be(new ChoiceName("TransferFactory_Transfer"));
@@ -278,20 +282,20 @@ public class TwoStepTransferTests
     public async Task AcceptWithDisclosureAsync_attaches_the_locked_holding_as_a_disclosed_contract_and_acts_as_bob()
     {
         var disclosed = LockedHoldingDisclosure();
-        var writer = new RecordingLedgerWriter(FakeLedgerClient.Create()
+        var client = FakeLedgerClient.Create()
             .WithSubmissionOutcome(LedgerOutcomes.One(Transaction(exercised: [AcceptExercised(CompletedResult("asset-bob"))])))
-            .Build());
+            .Build();
 
         var receivedCid = await MiniDemoRunner.AcceptWithDisclosureAsync(
-            writer, new ContractId<ITransferInstruction>("instruction-1"), disclosed, Parties.Bob, "REST",
+            client, new ContractId<ITransferInstruction>("instruction-1"), disclosed, Parties.Bob, "REST",
             CancellationToken.None);
 
         receivedCid.Value.Should().Be("asset-bob");
-        var submission = writer.Submissions.Should().ContainSingle().Subject;
-        submission.Submitter.ActAs.Should().Equal(new Party("bob"));
-        submission.Submission.DisclosedContracts.Should().ContainSingle().Which.Should().Be(LockedHoldingDisclosure());
-        submission.Submission.WorkflowId.Should().Be(new WorkflowId("mini-demo"));
-        var command = submission.Submission.Commands.Should().ContainSingle()
+        var submission = client.CommandSubmissions().Should().ContainSingle().Subject;
+        submission.ActAs.Should().Equal(new Party("bob"));
+        submission.DisclosedContracts.Should().ContainSingle().Which.Should().Be(LockedHoldingDisclosure());
+        submission.WorkflowId.Should().Be(new WorkflowId("mini-demo"));
+        var command = submission.Commands.Should().ContainSingle()
             .Subject.Should().BeOfType<ExerciseCommand>().Subject;
         command.ContractId.Value.Should().Be("instruction-1");
         command.Choice.Should().Be(new ChoiceName("TransferInstruction_Accept"));
@@ -316,16 +320,16 @@ public class TwoStepTransferTests
     [Fact]
     public async Task VerifyTotalSupplyAsync_exercises_TotalSupply_by_key_and_accepts_52()
     {
-        var writer = new RecordingLedgerWriter(FakeLedgerClient.Create()
+        var client = FakeLedgerClient.Create()
             .WithSubmissionOutcome(LedgerOutcomes.One(Transaction(exercised: [TotalSupplyExercised(52m)])))
-            .Build());
+            .Build();
 
-        var act = () => MiniDemoRunner.VerifyTotalSupplyAsync(writer, Gold, Parties.Issuer, "gRPC", CancellationToken.None);
+        var act = () => MiniDemoRunner.VerifyTotalSupplyAsync(client, Gold, Parties.Issuer, "gRPC", CancellationToken.None);
 
         await act.Should().NotThrowAsync();
-        var submission = writer.Submissions.Should().ContainSingle().Subject;
-        submission.Submitter.ActAs.Should().Equal(new Party("issuer"));
-        var command = submission.Submission.Commands.Should().ContainSingle()
+        var submission = client.CommandSubmissions().Should().ContainSingle().Subject;
+        submission.ActAs.Should().Equal(new Party("issuer"));
+        var command = submission.Commands.Should().ContainSingle()
             .Subject.Should().BeOfType<ExerciseByKeyCommand>().Subject;
         command.TemplateId.Should().Be(Instrument.TemplateId);
         command.Choice.Should().Be(new ChoiceName("TotalSupply"));
@@ -362,6 +366,37 @@ public class TwoStepTransferTests
     }
 
     [Fact]
+    public async Task VerifyTotalSupplyAsync_reports_a_total_that_does_not_fit_decimal_as_a_committed_failure_naming_the_update()
+    {
+        DamlNumeric.TryParseCanonical("100000000000000000000000000000", out var tooLargeForDecimal).Should().BeTrue();
+        var client = FakeLedgerClient.Create()
+            .WithSubmissionOutcome(LedgerOutcomes.One(Transaction(exercised: [TotalSupplyExercised(tooLargeForDecimal)])))
+            .Build();
+
+        var act = () => MiniDemoRunner.VerifyTotalSupplyAsync(client, Gold, Parties.Issuer, "gRPC", CancellationToken.None);
+
+        var failure = (await act.Should().ThrowAsync<LedgerOperationException>()).Which;
+        failure.CommitState.Should().Be(CommitState.Committed);
+        failure.UpdateId.Should().Be("update-1");
+    }
+
+    [Fact]
+    public async Task a_total_that_does_not_fit_decimal_exits_the_demo_with_65()
+    {
+        DamlNumeric.TryParseCanonical("100000000000000000000000000000", out var tooLargeForDecimal).Should().BeTrue();
+        var client = FakeLedgerClient.Create()
+            .WithSubmissionOutcome(LedgerOutcomes.One(Transaction(exercised: [TotalSupplyExercised(tooLargeForDecimal)])))
+            .Build();
+
+        var exitCode = await DemoExitCode.ForRunAsync(
+            ct => MiniDemoRunner.VerifyTotalSupplyAsync(client, Gold, Parties.Issuer, "gRPC", ct),
+            new StringWriter(),
+            CancellationToken.None);
+
+        exitCode.Should().Be(65);
+    }
+
+    [Fact]
     public async Task ReadPendingHoldingFromPqsAsync_no_ops_when_there_is_no_pqs_client()
     {
         var output = new StringWriter();
@@ -379,9 +414,9 @@ public class TwoStepTransferTests
         var output = new StringWriter();
 
         var projected = await PqsLane.ReadLockedHoldingAsync(
-            ProjectedPqs(), PqsConnectionString.DefaultConnectionString, new ContractId<DemoAsset>("asset-locked"),
-            output, ShortTimeout, ShortPollInterval, LongProgressAfter, requirePqs: true, CancellationToken.None,
-            HoldingsQuery(Holding("asset-locked", Parties.Alice, 42m, TransferLock())));
+            ProjectedPqs(Holding("asset-locked", Parties.Alice, 42m, TransferLock())),
+            PqsConnectionString.DefaultConnectionString, new ContractId<DemoAsset>("asset-locked"),
+            output, ShortTimeout, ShortPollInterval, LongProgressAfter, requirePqs: true, CancellationToken.None);
 
         projected.Should().NotBeNull();
         projected!.Headline("alice").Should().Be("alice: 42 GOLD 🔒");
@@ -394,7 +429,7 @@ public class TwoStepTransferTests
         var act = () => PqsLane.ReadLockedHoldingAsync(
             ProjectedPqs(), PqsConnectionString.DefaultConnectionString, new ContractId<DemoAsset>("asset-locked"),
             new StringWriter(), ShortTimeout, ShortPollInterval, LongProgressAfter, requirePqs: true,
-            CancellationToken.None, HoldingsQuery());
+            CancellationToken.None);
 
         (await act.Should().ThrowAsync<PqsRequirementNotMetException>())
             .Which.Message.Should().Contain("0 IHolding view(s) of the locked holding asset-locked");
@@ -421,9 +456,9 @@ public class TwoStepTransferTests
         var output = new StringWriter();
 
         await MiniDemoRunner.ReadPendingHoldingFromPqsAsync(
-            ProjectedPqs(), PqsConnectionString.DefaultConnectionString, Proposal(),
-            new ContractId<DemoAsset>("asset-locked"), output, requirePqs: true, CancellationToken.None,
-            HoldingsQuery(Holding("asset-locked", Parties.Alice, 42m, TransferLock())));
+            ProjectedPqs(Holding("asset-locked", Parties.Alice, 42m, TransferLock())),
+            PqsConnectionString.DefaultConnectionString, Proposal(),
+            new ContractId<DemoAsset>("asset-locked"), output, requirePqs: true, CancellationToken.None);
 
         output.ToString().Should().Contain(
             "  pqs      alice: 42 GOLD 🔒  locked by issuer until 2026-09-29 11:00:00Z (transfer to bob)");
@@ -435,9 +470,9 @@ public class TwoStepTransferTests
         var wrongLock = new HoldingLock([Parties.Issuer], ExecuteBefore, null, "transfer to carol");
 
         var act = () => MiniDemoRunner.ReadPendingHoldingFromPqsAsync(
-            ProjectedPqs(), PqsConnectionString.DefaultConnectionString, Proposal(),
-            new ContractId<DemoAsset>("asset-locked"), new StringWriter(), requirePqs: true, CancellationToken.None,
-            HoldingsQuery(Holding("asset-locked", Parties.Alice, 42m, wrongLock)));
+            ProjectedPqs(Holding("asset-locked", Parties.Alice, 42m, wrongLock)),
+            PqsConnectionString.DefaultConnectionString, Proposal(),
+            new ContractId<DemoAsset>("asset-locked"), new StringWriter(), requirePqs: true, CancellationToken.None);
 
         (await act.Should().ThrowAsync<PqsRequirementNotMetException>())
             .Which.Message.Should().Contain("PQS pending-holding read failed")
@@ -485,17 +520,17 @@ public class TwoStepTransferTests
     private static DisclosedContract LockedHoldingDisclosure() =>
         new("asset-locked", DemoAsset.TemplateId, new byte[] { 1, 2, 3 });
 
-    private static StubPqsClient ProjectedPqs()
+    private static StubPqsClient ProjectedPqs(params InterfaceContract<IHolding, HoldingView>[] holdings)
     {
         var locked = new Contract<DemoAsset>(
             new ContractId<DemoAsset>("asset-locked"),
             new DemoAsset(Parties.Issuer, Parties.Alice, "GOLD", 42m, TransferLock()));
-        return new StubPqsClient { FetchByIdBehavior = _ => Task.FromResult<Contract<DemoAsset>?>(locked) };
+        return new StubPqsClient
+        {
+            FetchByIdBehavior = _ => Task.FromResult<Contract<DemoAsset>?>(locked),
+            HoldingFetchBehavior = contractId => Task.FromResult(holdings.FirstOrDefault(holding => holding.Id == contractId)),
+        };
     }
-
-    private static PqsLane.HoldingsFilterQuery HoldingsQuery(params InterfaceContract<IHolding, HoldingView>[] holdings) =>
-        (_, contractIds, _) => Task.FromResult<IReadOnlyList<InterfaceContract<IHolding, HoldingView>>>(
-            holdings.Where(holding => contractIds.Contains(holding.Id.Value)).ToList());
 
     private static Canton.Ledger.Abstractions.ICantonLedgerClient ClientHolding(
         params InterfaceContract<IHolding, HoldingView>[] holdings) =>
@@ -532,20 +567,6 @@ public class TwoStepTransferTests
             (SynchronizerId)"sync1",
             EquatableArray.Create<Party>([holding.View.Account.Owner ?? Parties.Alice]));
 
-    private static CreatedContract CreatedAsset(string contractId) =>
-        new(
-            "event-1",
-            contractId,
-            DemoAsset.TemplateId,
-            DamlRecord.Create(),
-            WitnessParties: [Parties.Issuer],
-            Signatories: [Parties.Issuer],
-            Observers: [Parties.Bob],
-            ContractKey: null)
-        {
-            PackageName = DemoAsset.PackageName
-        };
-
     private static TransactionResult Transaction(
         CreatedContract[]? created = null, ExercisedEvent[]? exercised = null) =>
         LedgerResults.Transaction("update-1", LedgerOffset.At(2), EquatableArray.Create(created ?? []), [], new CommandId("command-1"))
@@ -557,8 +578,11 @@ public class TwoStepTransferTests
     private static ExercisedEvent AcceptExercised(TransferInstructionResult result) =>
         Exercised("instruction-1", AssetTransferInstruction.TemplateId, ITransferInstruction.InterfaceId, "TransferInstruction_Accept", result.ToRecord());
 
-    private static ExercisedEvent TotalSupplyExercised(decimal totalSupply) =>
-        Exercised("instrument-1", Instrument.TemplateId, null, "TotalSupply", new DamlNumeric(totalSupply));
+    private static ExercisedEvent MintExercised(string mintedContractId) =>
+        Exercised("instrument-1", Instrument.TemplateId, null, "Mint", new DamlContractId(mintedContractId));
+
+    private static ExercisedEvent TotalSupplyExercised(DamlNumeric totalSupply) =>
+        Exercised("instrument-1", Instrument.TemplateId, null, "TotalSupply", totalSupply);
 
     private static ExercisedEvent Exercised(
         string contractId, Identifier templateId, Identifier? interfaceId, string choice, DamlValue result) =>
@@ -571,7 +595,10 @@ public class TwoStepTransferTests
             result,
             false,
             EquatableArray.Create<Party>([Parties.Issuer]),
-            EquatableArray.Create<Party>([Parties.Issuer]));
+            EquatableArray.Create<Party>([Parties.Issuer]))
+        {
+            PackageName = DemoAsset.PackageName
+        };
 
     private static TransferInstructionResult PendingResult(string instructionCid) =>
         Result(new TransferInstructionResult_Output.TransferInstructionResult_Pending(

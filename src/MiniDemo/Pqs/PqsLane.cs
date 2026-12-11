@@ -16,15 +16,6 @@ internal static class PqsLane
     public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(500);
     public static readonly TimeSpan DefaultProgressAfter = TimeSpan.FromSeconds(2);
 
-    /// <summary>
-    /// Looks up the IHolding views of exactly <paramref name="contractIds"/>. The production
-    /// implementation (<see cref="NpgsqlHoldingsQuery.RunAsync"/>) pushes that filter into the SQL
-    /// query itself, so the cost never grows with unrelated holdings left behind by other runs on
-    /// a shared, resident PQS.
-    /// </summary>
-    internal delegate Task<IReadOnlyList<InterfaceContract<IHolding, HoldingView>>> HoldingsFilterQuery(
-        string connectionString, IReadOnlyCollection<string> contractIds, CancellationToken cancellationToken);
-
     private const string SlotSuffix = "-validator-1";
     private const string SlotWithoutPqsDatabase = "d-validator-1";
     private static readonly HashSet<string> SlotsMakeUpStartsPqsFor = ["a-validator-1", "b-validator-1", "c-validator-1"];
@@ -41,10 +32,8 @@ internal static class PqsLane
         TimeSpan pollInterval,
         TimeSpan progressAfter,
         bool requirePqs,
-        CancellationToken ct,
-        HoldingsFilterQuery? holdingsFilterQuery = null)
+        CancellationToken ct)
     {
-        var queryHoldings = holdingsFilterQuery ?? NpgsqlHoldingsQuery.RunAsync;
         output.WriteLine($"\n== {section}. PQS read model ==");
 
         if (writtenAssets.Count == 0)
@@ -79,12 +68,12 @@ internal static class PqsLane
 
         if (!requirePqs)
         {
-            await ProjectAndReportAsync(pqsClient, queryHoldings, connectionString, expected, owner, ownerLabel, output, ct);
+            await ProjectAndReportAsync(pqsClient, expected, owner, ownerLabel, output, ct);
             return;
         }
 
         var snapshot = await PollUntilFullyProjectedAsync(
-            pqsClient, queryHoldings, connectionString, expected, owner, budget, projectionTimeout, pollInterval, ct);
+            pqsClient, expected, owner, budget, projectionTimeout, pollInterval, ct);
         WriteAssetProjectionReport(snapshot.Owned, snapshot.MatchedAssetCount, expected.Count, ownerLabel, output);
         WriteHoldingProjectionReport(snapshot.ViewedHoldings, expected.Count, output);
 
@@ -104,10 +93,8 @@ internal static class PqsLane
         TimeSpan pollInterval,
         TimeSpan progressAfter,
         bool requirePqs,
-        CancellationToken ct,
-        HoldingsFilterQuery? holdingsFilterQuery = null)
+        CancellationToken ct)
     {
-        var queryHoldings = holdingsFilterQuery ?? NpgsqlHoldingsQuery.RunAsync;
         var budget = Stopwatch.StartNew();
         var wait = await WaitForFirstProjectionAsync(
             pqsClient, lockedHoldingCid, output, budget, projectionTimeout, pollInterval, progressAfter, ct);
@@ -134,7 +121,7 @@ internal static class PqsLane
         var lockedHoldingId = new[] { lockedHoldingCid.Value };
         while (true)
         {
-            var viewed = await queryHoldings(connectionString, lockedHoldingId, ct);
+            var viewed = await FetchHoldingsAsync(pqsClient, lockedHoldingId, ct);
             if (viewed.Count == 1)
                 return HoldingSnapshot.From(viewed[0]);
 
@@ -154,25 +141,32 @@ internal static class PqsLane
         }
     }
 
+    private static async Task<IReadOnlyList<InterfaceContract<IHolding, HoldingView>>> FetchHoldingsAsync(
+        IPqsClient pqsClient, IReadOnlyCollection<string> contractIds, CancellationToken ct)
+    {
+        var holdings = new List<InterfaceContract<IHolding, HoldingView>>();
+        foreach (var contractId in contractIds)
+            if (await pqsClient.FetchByIdAsync<IHolding, HoldingView>(new ContractId<IHolding>(contractId), ct) is { } holding)
+                holdings.Add(holding);
+
+        return holdings;
+    }
+
     private static async Task<PqsProjectionSnapshot> ProjectAsync(
         IPqsClient pqsClient,
-        HoldingsFilterQuery queryHoldings,
-        string connectionString,
         HashSet<string> expected,
         Party owner,
         CancellationToken ct)
     {
         var owned = await QueryOwnedAssetsAsync(pqsClient, expected, owner, ct);
         var matched = owned.Count(contract => expected.Contains(contract.Id.Value));
-        var viewed = await queryHoldings(connectionString, expected, ct);
+        var viewed = await FetchHoldingsAsync(pqsClient, expected, ct);
 
         return new PqsProjectionSnapshot(owned, matched, viewed);
     }
 
     private static async Task ProjectAndReportAsync(
         IPqsClient pqsClient,
-        HoldingsFilterQuery queryHoldings,
-        string connectionString,
         HashSet<string> expected,
         Party owner,
         string ownerLabel,
@@ -183,7 +177,7 @@ internal static class PqsLane
         var matched = owned.Count(contract => expected.Contains(contract.Id.Value));
         WriteAssetProjectionReport(owned, matched, expected.Count, ownerLabel, output);
 
-        var viewed = await queryHoldings(connectionString, expected, ct);
+        var viewed = await FetchHoldingsAsync(pqsClient, expected, ct);
         WriteHoldingProjectionReport(viewed, expected.Count, output);
     }
 
@@ -199,8 +193,6 @@ internal static class PqsLane
 
     private static async Task<PqsProjectionSnapshot> PollUntilFullyProjectedAsync(
         IPqsClient pqsClient,
-        HoldingsFilterQuery queryHoldings,
-        string connectionString,
         HashSet<string> expected,
         Party owner,
         Stopwatch budget,
@@ -210,7 +202,7 @@ internal static class PqsLane
     {
         while (true)
         {
-            var snapshot = await ProjectAsync(pqsClient, queryHoldings, connectionString, expected, owner, ct);
+            var snapshot = await ProjectAsync(pqsClient, expected, owner, ct);
             if (snapshot.IsComplete(expected.Count) || budget.Elapsed >= timeout)
                 return snapshot;
 
