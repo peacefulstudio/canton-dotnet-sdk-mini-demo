@@ -1,13 +1,13 @@
 sdk-version: 3.7.1
-name: canton-mini-demo-h3c507af1f40c
+name: canton-mini-demo-hc420c9ac21bb
 source: daml
 version: 0.1.0
 dependencies:
   - daml-prim
   - daml-stdlib
 data-dependencies:
-  - dars/splice-api-token-holding-v2-1.0.0.dar
-  - dars/splice-api-token-metadata-v1-1.0.0.dar
-  - dars/splice-api-token-transfer-instruction-v2-1.0.0.dar
+  - git:github.com/canton-network/splice#e79cf960396662a6947acbdcd2efcc8cfa20193c?path=daml/dars/splice-api-token-holding-v2-1.0.0.dar
+  - git:github.com/canton-network/splice#e79cf960396662a6947acbdcd2efcc8cfa20193c?path=daml/dars/splice-api-token-metadata-v1-1.0.0.dar
+  - git:github.com/canton-network/splice#e79cf960396662a6947acbdcd2efcc8cfa20193c?path=daml/dars/splice-api-token-transfer-instruction-v2-1.0.0.dar
 build-options:
   - --target=2.3

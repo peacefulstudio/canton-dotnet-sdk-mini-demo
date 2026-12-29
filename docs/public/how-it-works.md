@@ -83,8 +83,8 @@ flowchart LR
 
 - **`dpm build`** (uses `daml/daml.yaml`, `sdk-version 3.7.1`, `--target=2.3`) emits the DAR. The package name carries a
   content hash that `scripts/compute-package-name.sh` derives from every `.daml` file under `daml/daml/`, `daml.yaml`'s
-  non-name fields, and every `*.dar` under `daml/dars/**` (the data-dependencies). `make package-name` rewrites it
-  into `daml/daml.yaml`, so editing the Daml source or a vendored DAR gives a package a fresh identity
+  non-name fields (including the commit and file path for each Splice DAR), and any additional local DARs under `daml/dars/**`. `make package-name` rewrites it
+  into `daml/daml.yaml`, so editing the Daml source or a Splice dependency pin gives a package a fresh identity
   instead of colliding with a previously uploaded DAR of the same name and version. CI fails when the
   committed name differs from the script's output, and `dotnet build` writes only gitignored output (`daml/.daml/`, `obj/` and `bin/`).
 - **The namespace** comes from `<DamlNamespace>MiniDemo.Asset</DamlNamespace>` in the project file. Dependency packages are not generated
@@ -104,7 +104,7 @@ dotnet build MiniDemo.slnx -p:DamlCodegenMode=Dpm       # dpm codegen-cs        
 | Mode | Runs | Needs |
 |------|------|-------|
 | `Standalone` (default) | the .NET DAR decoder and emitter bundled in the package | the .NET SDK and `dpm` (to build the DAR); no JDK |
-| `Dpm` | `dpm codegen-cs`, pinned to the package's version and bundle digest | `dpm` `>= 1.0.20` and a JDK on `PATH` |
+| `Dpm` | `dpm codegen-cs`, pinned to the package's version and bundle digest | `dpm` `>= 1.1.0` and a JDK on `PATH` |
 
 Choose `Dpm` when `Standalone` cannot read your DAR, for example one built for Daml-LF 1.x such as Daml
 Finance's. `Standalone` reads Daml-LF 2.1 to 2.4 and 2.5-rc1; a DAR outside that range fails the build with a

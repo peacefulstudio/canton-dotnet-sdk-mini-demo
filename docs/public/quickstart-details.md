@@ -9,7 +9,7 @@ Back to the [README](../../README.md).
 | Tool | Version | Why |
 |------|---------|-----|
 | **.NET SDK** | major version **11** (`11.0.100` or a later `11.x`) | builds and runs the app (`dotnet --version`); `global.json` accepts no other major, older or newer |
-| **dpm** (Daml Package Manager) | `>= 1.0.20` | `dotnet build` runs `dpm build` to compile `daml/` into a DAR; `Dpm` mode also runs `dpm codegen-cs`, which needs the `oci://` component syntax and, from `1.0.20`, verifies component digests on a cache hit |
+| **dpm** (Daml Package Manager) | `>= 1.1.0` | `dpm install package` fetches Git-linked DARs for `dpm build`; `Dpm` mode also runs `dpm codegen-cs`, which needs the `oci://` component syntax and, from `1.0.20`, verifies component digests on a cache hit |
 | **JDK** (`Dpm` mode only) | `17+` | `dpm codegen-cs` runs a JVM helper to decode the DAR; the default `Standalone` mode needs no JDK |
 | **Docker + Compose** | Docker `>= 27`, Compose `>= 2.27` | runs the Canton LocalNet stack (`make up`); budget ~16 GB RAM for it |
 | **Canton LocalNet** | running | the ledger the demo talks to — this repo does **not** start one |
@@ -37,15 +37,17 @@ SDK, but `dotnet run` can then exit `150` (the .NET 11 runtime is not found) unl
 
 ### Get dpm and the Daml SDK
 
-Install `dpm` and the pinned Daml SDK. Pin the installer to a specific release (`3.7.1` lands dpm
-launcher `1.1.1-snapshot-20261102.208.0.v13b5087`) rather than riding `latest` — a moving target, and dpm `< 1.0.20` can reuse a
-stale same-name codegen component from cache without verifying its digest:
+The SDK 3.7.1 installer includes a launcher that supports GitLinks. For selective DAR fetches and
+cache verification, CI uses [dpm 1.1.5](https://github.com/digital-asset/dpm/releases/tag/1.1.5).
+To use the same launcher locally, put the extracted binary's directory first on `PATH` after
+`dpm install 3.7.1` and before installing the package dependencies.
 
 ```bash
 curl -sSL https://get.digitalasset.com/install/install.sh | sh -s -- 3.7.1
 export PATH="$HOME/.dpm/bin:$PATH"
 dpm --version               # expect 1.1.1-snapshot-20261102.208.0.v13b5087
 dpm install 3.7.1           # the SDK this demo builds against
+(cd daml && dpm install package)  # fetch the DARs pinned in daml/daml.yaml
 ```
 
 Bring up a LocalNet from [`peacefulstudio/canton-localnet`](https://github.com/peacefulstudio/canton-localnet)
@@ -117,7 +119,7 @@ whenever you change `Asset.daml`.
 
 ```bash
 dotnet build MiniDemo.slnx                              # Standalone (default): bundled decoder, no JDK   [make build]
-dotnet build MiniDemo.slnx -p:DamlCodegenMode=Dpm       # dpm codegen-cs: needs dpm >= 1.0.20 and a JDK   [make build-dpm]
+dotnet build MiniDemo.slnx -p:DamlCodegenMode=Dpm       # dpm codegen-cs: needs dpm >= 1.1.0 and a JDK   [make build-dpm]
 ```
 
 Both generate the same bindings. Choose `Dpm` when `Standalone` cannot read your DAR, for example one built
